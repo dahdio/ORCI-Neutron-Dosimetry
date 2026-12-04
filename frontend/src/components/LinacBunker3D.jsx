@@ -1,0 +1,1282 @@
+import React, { useEffect, useRef, useState } from "react";
+import * as THREE from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+
+function makeGlowSprite() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext("2d");
+  const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  grad.addColorStop(0.0, "rgba(255,255,255,1)");
+  grad.addColorStop(0.3, "rgba(255,255,255,0.85)");
+  grad.addColorStop(0.7, "rgba(255,255,255,0.22)");
+  grad.addColorStop(1.0, "rgba(255,255,255,0)");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(canvas);
+}
+
+function formatSimTime(ns) {
+  if (ns < 1000) return `${ns.toFixed(1)} ns`;
+  if (ns < 1e6) return `${(ns / 1000).toFixed(2)} µs`;
+  return `${(ns / 1e6).toFixed(2)} ms`;
+}
+
+function phaseForTime(ns) {
+  if (ns < 25) return "Head Leakage Burst";
+  if (ns < 600) return "Fast Vault Transit";
+  if (ns < 35000) return "Concrete Moderation";
+  return "Thermal Maze Diffusion";
+}
+
+// Map Geant4 (x_cm, y_cm, z_cm) [Z-up] -> Three.js (x_m, y_m, z_m) [Y-up, right-handed]
+const g4To3 = (xCm, yCm, zCm) => new THREE.Vector3(xCm / 100, zCm / 100, -yCm / 100);
+
+// Smooth Turbo/Jet-inspired colormap for Image-4-style 3D volumetric & 2D dose fields
+export function turboColor(t) {
+  const x = Math.max(0, Math.min(1, t));
+  const r = Math.max(0, Math.min(1, 1.5 - Math.abs(4 * x - 3)));
+  const g = Math.max(0, Math.min(1, 1.5 - Math.abs(4 * x - 2)));
+  const b = Math.max(0, Math.min(1, 1.5 - Math.abs(4 * x - 1)));
+  return new THREE.Color(r, g, b);
+}
+
+function makeConcreteTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#b8bfc7";
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 6500; i++) {
+    const v = 165 + Math.floor((Math.random() - 0.5) * 38);
+    ctx.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
+    ctx.fillRect(Math.random() * 256, Math.random() * 256, 2 + Math.random() * 3, 2 + Math.random() * 3);
+  }
+  ctx.strokeStyle = "rgba(80,90,105,0.14)";
+  ctx.lineWidth = 1;
+  for (let y = 0; y < 256; y += 64) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(256, y);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 2);
+  return tex;
+}
+
+export default function LinacBunker3D({
+  gantryAngleDeg = 0,
+  positions = [],
+  trajectories = [],
+  volume3d = null,
+  stageABirths = [],
+  compact = false,
+  initialVolumetric = false,
+  initialXray = false,
+  phantomMode = "anthro",
+  anatomyVisibility = null,
+  bodyOpacity = 0.42,
+  voxelMetric = "hstar10",
+  maxZLayer = 8,
+  maxRelUnc = 1.0,
+}) {
+  const mountRef = useRef(null);
+  const sceneRef = useRef(null);
+  const cameraRef = useRef(null);
+  const controlsRef = useRef(null);
+  const gantryPivotRef = useRef(null);
+  const targetGantryRadRef = useRef(0);
+  const headShellMatRef = useRef(null);
+  const internalHeadGroupRef = useRef(null);
+  const anthroGroupRef = useRef(null);
+  const slabMeshRef = useRef(null);
+  const skinMatRef = useRef(null);
+  const organRefs = useRef({ body: [], lungs: [], spine: [], heart: [], tumour: [] });
+  const trajGroupRef = useRef(null);
+  const animGroupRef = useRef(null);
+  const volGroupRef = useRef(null);
+  const spheresGroupRef = useRef(null);
+  const iecGroupRef = useRef(null);
+  const birthsGroupRef = useRef(null);
+
+  // Real-time 60fps Geant4 playback refs (avoid React re-renders inside RAF)
+  const animTracksRef = useRef([]);
+  const animMaxTimeNsRef = useRef(400000);
+  const animProgressRef = useRef(0.18); // [0..1] log-time scrubber position
+  const animPlayingRef = useRef(!compact && !initialVolumetric);
+  const animSpeedRef = useRef(1.0);
+  const animEnabledRef = useRef(!compact);
+  const showVolRef = useRef(initialVolumetric);
+  const headPointsRef = useRef(null);
+  const sparkPointsRef = useRef(null);
+  const trailLineRef = useRef(null);
+
+  // Orthogonal trajectory filters (History x Energy: Audit Problem 3)
+  const [showUncollided, setShowUncollided] = useState(true);
+  const [showRoomScat, setShowRoomScat] = useState(true);
+  const [showFast, setShowFast] = useState(true);
+  const [showEpi, setShowEpi] = useState(true);
+  const [showThermal, setShowThermal] = useState(true);
+  const [showVolumetric, setShowVolumetric] = useState(initialVolumetric);
+  const [xrayHead, setXrayHead] = useState(initialXray);
+  const [showPatient, setShowPatient] = useState(phantomMode !== "room_only");
+  const [showIEC, setShowIEC] = useState(false);
+  const [showLabels, setShowLabels] = useState(!compact);
+  const [projectedPins, setProjectedPins] = useState([]);
+
+  // Playback HUD state (updated throttled ~12Hz for smooth UI)
+  const [animEnabled, setAnimEnabled] = useState(!compact);
+  const [isPlaying, setIsPlaying] = useState(!compact && !initialVolumetric);
+  const [playbackSpeed, setPlaybackSpeed] = useState(1.0);
+  const [sliderVal, setSliderVal] = useState(180);
+  const [simTimeNs, setSimTimeNs] = useState(12.0);
+  const [activeMovingCount, setActiveMovingCount] = useState(0);
+
+  useEffect(() => {
+    setShowVolumetric(initialVolumetric);
+    showVolRef.current = initialVolumetric;
+  }, [initialVolumetric]);
+
+  useEffect(() => {
+    showVolRef.current = showVolumetric;
+  }, [showVolumetric]);
+
+  useEffect(() => {
+    animPlayingRef.current = isPlaying;
+  }, [isPlaying]);
+
+  useEffect(() => {
+    animSpeedRef.current = playbackSpeed;
+  }, [playbackSpeed]);
+
+  useEffect(() => {
+    animEnabledRef.current = animEnabled;
+  }, [animEnabled]);
+
+  useEffect(() => {
+    setXrayHead(initialXray);
+  }, [initialXray]);
+
+  useEffect(() => {
+    setShowPatient(phantomMode !== "room_only");
+  }, [phantomMode]);
+
+  useEffect(() => {
+    targetGantryRadRef.current = -(gantryAngleDeg * Math.PI) / 180;
+  }, [gantryAngleDeg]);
+
+  // ---------------------------------------------------------------------------
+  // 1. Initialize Three.js WebGL Scene, Sculpted VitalBeam LINAC & ORCI Bunker
+  // ---------------------------------------------------------------------------
+  useEffect(() => {
+    const container = mountRef.current;
+    if (!container) return;
+
+    const width = container.clientWidth || 720;
+    const height = container.clientHeight || 420;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(initialVolumetric ? "#07080a" : "#0b0c10");
+    sceneRef.current = scene;
+
+    const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 80);
+    camera.position.set(4.8, 5.4, 7.6);
+    cameraRef.current = camera;
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    renderer.setSize(width, height);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.12;
+    container.innerHTML = "";
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.07;
+    controls.target.set(-1.1, 0.0, 0.15);
+    controls.maxPolarAngle = Math.PI * 0.49;
+    controls.minDistance = 2.0;
+    controls.maxDistance = 24.0;
+    controlsRef.current = controls;
+
+    // Studio & clinical lighting
+    scene.add(new THREE.HemisphereLight("#e2e8f0", "#334155", 0.95));
+    const keyLight = new THREE.DirectionalLight("#ffffff", 1.35);
+    keyLight.position.set(6, 11, 7);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.bias = -0.0008;
+    keyLight.shadow.normalBias = 0.035;
+    keyLight.shadow.camera.left = -10;
+    keyLight.shadow.camera.right = 10;
+    keyLight.shadow.camera.top = 10;
+    keyLight.shadow.camera.bottom = -10;
+    scene.add(keyLight);
+
+    const fillLight = new THREE.DirectionalLight("#93c5fd", 0.5);
+    fillLight.position.set(-9, 5, -6);
+    scene.add(fillLight);
+
+    const concreteTex = makeConcreteTexture();
+    const concreteMat = new THREE.MeshStandardMaterial({
+      map: concreteTex,
+      roughness: 0.88,
+      metalness: 0.05,
+    });
+    const cutawayMat = new THREE.MeshStandardMaterial({
+      color: "#94a3b8",
+      roughness: 0.85,
+      metalness: 0.08,
+      transparent: true,
+      opacity: 0.52,
+    });
+
+    // Helper: add box in exact Geant4 cm coordinates [xMin, xMax, yMin, yMax, zMin, zMax]
+    const addG4Box = (x0, x1, y0, y1, z0, z1, mat, castShadow = true) => {
+      const sx = (x1 - x0) / 100;
+      const sy = (z1 - z0) / 100;
+      const sz = (y1 - y0) / 100;
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat);
+      const center = g4To3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+      mesh.position.copy(center);
+      mesh.castShadow = castShadow;
+      mesh.receiveShadow = true;
+      scene.add(mesh);
+      return mesh;
+    };
+
+    // -------------------------------------------------------------------------
+    // ORCI CONCRETE BUNKER & L-MAZE (Exact TreatmentRoomConstruction.cc coords)
+    // -------------------------------------------------------------------------
+    const floorMat = new THREE.MeshStandardMaterial({ color: "#cbd5e1", roughness: 0.72, metalness: 0.08 });
+    addG4Box(-780, 570, -430, 430, -145, -129.5, floorMat, false);
+
+    // Subtle clinical floor grid
+    const grid = new THREE.GridHelper(14, 28, "#64748b", "#94a3b8");
+    grid.position.set(-1.0, -1.292, 0);
+    grid.material.opacity = 0.22;
+    grid.material.transparent = true;
+    scene.add(grid);
+
+    // Full-height back walls (North, East primary, Outer Maze West, Inner Maze baffle)
+    // Cutaway height at z = +165 cm so interior stays unobstructed from isometric view
+    addG4Box(350, 520, -410, 410, -129.5, 165, concreteMat);       // East Primary Wall
+    addG4Box(-760, -660, -410, 410, -129.5, 165, concreteMat);     // West Outer Maze Wall
+    addG4Box(-660, 350, 310, 410, -129.5, 165, concreteMat);       // North Back Wall
+    addG4Box(-460, -350, -310, 110, -129.5, 165, concreteMat);     // Inner Maze Wall (1.1 m)
+    // Front South Vault Wall cut low (architectural cutaway like Images 2, 3, 5)
+    addG4Box(-460, 350, -410, -310, -129.5, -55, cutawayMat, false);
+
+    // Shielded Maze Entrance Door: 6 cm Borated PE (5% B) + 3 cm Lead (Pb)
+    const bpeMat = new THREE.MeshStandardMaterial({ color: "#0d9488", roughness: 0.45, metalness: 0.1 });
+    const pbMat = new THREE.MeshStandardMaterial({ color: "#334155", roughness: 0.4, metalness: 0.65 });
+    addG4Box(-660, -460, -316, -310, -129.5, 130, bpeMat);
+    addG4Box(-660, -460, -319, -316, -129.5, 130, pbMat);
+
+    // -------------------------------------------------------------------------
+    // SCULPTED 3D VARIAN VITALBEAM LINAC (Images 1, 2, 5, 7, 8)
+    // -------------------------------------------------------------------------
+    const linacWhite = new THREE.MeshStandardMaterial({ color: "#f8fafc", roughness: 0.28, metalness: 0.12 });
+    const linacSlate = new THREE.MeshStandardMaterial({ color: "#334155", roughness: 0.38, metalness: 0.45 });
+    const linacAccent = new THREE.MeshStandardMaterial({ color: "#0284c7", roughness: 0.25, metalness: 0.35 });
+    const linacDark = new THREE.MeshStandardMaterial({ color: "#1e293b", roughness: 0.5, metalness: 0.3 });
+
+    // 1) Recessed Floor Turntable Ring + Pedestal Drive Stand (North of isocentre, y_g4 = +165 cm -> tz = -1.65)
+    const turntable = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.18, 1.18, 0.03, 48),
+      new THREE.MeshStandardMaterial({ color: "#94a3b8", roughness: 0.35, metalness: 0.6 })
+    );
+    turntable.position.set(0, -1.28, 0.45);
+    turntable.receiveShadow = true;
+    scene.add(turntable);
+
+    const standGroup = new THREE.Group();
+    const standBase = new THREE.Mesh(new THREE.BoxGeometry(1.25, 2.35, 0.88), linacWhite);
+    standBase.position.set(0, -0.12, -1.92);
+    standBase.castShadow = true;
+    standGroup.add(standBase);
+
+    const standSideL = new THREE.Mesh(new THREE.BoxGeometry(0.10, 2.25, 0.80), linacSlate);
+    standSideL.position.set(-0.68, -0.14, -1.92);
+    standGroup.add(standSideL);
+    const standSideR = standSideL.clone();
+    standSideR.position.x = 0.68;
+    standGroup.add(standSideR);
+
+    const standDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.68, 0.45, 36), linacSlate);
+    standDrum.rotation.x = Math.PI / 2;
+    standDrum.position.set(0, 0.0, -1.45);
+    standGroup.add(standDrum);
+    scene.add(standGroup);
+
+    // 2) Articulated Rotating C-Arm Gantry pivoted at Isocentre (0, 0, 0)
+    const gantryPivot = new THREE.Group();
+    gantryPivot.position.set(0, 0, 0);
+    gantryPivotRef.current = gantryPivot;
+    scene.add(gantryPivot);
+
+    // Back counterweight / gantry body connected to stand drum
+    const gantryBack = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.85, 0.56), linacWhite);
+    gantryBack.position.set(0, 0.12, -1.16);
+    gantryBack.castShadow = true;
+    gantryPivot.add(gantryBack);
+
+    // Digital position indicator screen on front face of gantry body
+    const dpiPanel = new THREE.Mesh(
+      new THREE.BoxGeometry(0.62, 0.44, 0.04),
+      new THREE.MeshStandardMaterial({ color: "#0f172a", emissive: "#0369a1", emissiveIntensity: 0.45 })
+    );
+    dpiPanel.position.set(0, 0.15, -0.87);
+    gantryPivot.add(dpiPanel);
+
+    // Upper overhanging C-arm reaching out to z=0 (isocentre vertical line)
+    const upperArm = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.54, 1.38), linacWhite);
+    upperArm.position.set(0, 1.18, -0.58);
+    upperArm.castShadow = true;
+    gantryPivot.add(upperArm);
+
+    // VitalBeam blue racing stripe along C-arm
+    const accentStripe = new THREE.Mesh(new THREE.BoxGeometry(0.87, 0.08, 1.25), linacAccent);
+    accentStripe.position.set(0, 1.22, -0.56);
+    gantryPivot.add(accentStripe);
+
+    // Rounded head housing & collimator drum (outer shell toggles translucent in X-Ray Cutaway mode)
+    const headShellMat = new THREE.MeshStandardMaterial({
+      color: "#f1f5f9",
+      roughness: 0.3,
+      metalness: 0.18,
+      transparent: true,
+      opacity: 1.0,
+    });
+    headShellMatRef.current = headShellMat;
+
+    const headHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.32, 0.42, 32), headShellMat);
+    headHousing.position.set(0, 0.90, 0);
+    headHousing.castShadow = true;
+    gantryPivot.add(headHousing);
+
+    const collRing = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.24, 0.18, 32), linacSlate);
+    collRing.position.set(0, 0.64, 0);
+    gantryPivot.add(collRing);
+
+    const collAperture = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.04, 24), linacDark);
+    collAperture.position.set(0, 0.54, 0);
+    gantryPivot.add(collAperture);
+
+    // Counterweight lower arm (opposite side of gantry)
+    const lowerCounter = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.26, 0.85), linacSlate);
+    lowerCounter.position.set(0, -0.78, -0.86);
+    gantryPivot.add(lowerCounter);
+
+    // Semi-transparent green therapeutic X-ray beam cone (Image 1)
+    const beamCone = new THREE.Mesh(
+      new THREE.ConeGeometry(0.16, 0.82, 24, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: "#22c55e",
+        transparent: true,
+        opacity: 0.16,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    beamCone.position.set(0, 0.32, 0);
+    gantryPivot.add(beamCone);
+
+    // Exact Geant4 internal head components (visible when X-Ray Cutaway Head is enabled!)
+    const internalHead = new THREE.Group();
+    internalHead.visible = false;
+    internalHeadGroupRef.current = internalHead;
+    gantryPivot.add(internalHead);
+
+    const g4Target = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.05, 0.05, 0.03, 18),
+      new THREE.MeshStandardMaterial({ color: "#ef4444", emissive: "#dc2626", emissiveIntensity: 0.7 })
+    );
+    g4Target.position.set(0, 1.0, 0);
+    internalHead.add(g4Target);
+
+    const g4PrimCol = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.06, 0.10, 0.12, 20),
+      new THREE.MeshStandardMaterial({ color: "#f59e0b", metalness: 0.6, roughness: 0.3 })
+    );
+    g4PrimCol.position.set(0, 0.91, 0);
+    internalHead.add(g4PrimCol);
+
+    const g4Jaws = new THREE.Mesh(
+      new THREE.BoxGeometry(0.24, 0.14, 0.24),
+      new THREE.MeshStandardMaterial({ color: "#fb7185", metalness: 0.5, roughness: 0.4, wireframe: true })
+    );
+    g4Jaws.position.set(0, 0.74, 0);
+    internalHead.add(g4Jaws);
+
+    const birthsGroup = new THREE.Group();
+    birthsGroupRef.current = birthsGroup;
+    internalHead.add(birthsGroup);
+
+    // -------------------------------------------------------------------------
+    // PLEATED ACCORDION TREATMENT COUCH & PATIENT WATER PHANTOM (Images 1 & 7)
+    // -------------------------------------------------------------------------
+    const couchGroup = new THREE.Group();
+    const couchBase = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.14, 0.85), linacDark);
+    couchBase.position.set(0, -1.22, 0.55);
+    couchGroup.add(couchBase);
+
+    // 7 pleated accordion bellows layers
+    const bellowMat = new THREE.MeshStandardMaterial({ color: "#e2e8f0", roughness: 0.65 });
+    for (let i = 0; i < 7; i++) {
+      const w = i % 2 === 0 ? 0.54 : 0.48;
+      const d = i % 2 === 0 ? 0.68 : 0.62;
+      const layer = new THREE.Mesh(new THREE.BoxGeometry(w, 0.11, d), bellowMat);
+      layer.position.set(0, -1.10 + i * 0.125, 0.55);
+      layer.castShadow = true;
+      couchGroup.add(layer);
+    }
+
+    // Carbon-fiber tabletop (exact Geant4 coordinates: x in [-25,25], y in [-130,70], z in [-20.5,-15.5])
+    const tabletop = new THREE.Mesh(
+      new THREE.BoxGeometry(0.52, 0.055, 2.02),
+      new THREE.MeshStandardMaterial({ color: "#1e293b", roughness: 0.35, metalness: 0.35 })
+    );
+    const ttPos = g4To3(0, -30, -18.0);
+    tabletop.position.copy(ttPos);
+    tabletop.castShadow = true;
+    couchGroup.add(tabletop);
+
+    // -------------------------------------------------------------------------
+    // ANTHROPOMORPHIC HUMAN PHANTOM (ICRP 110 Organs) & WATER SLAB PHANTOM
+    // Exact Geant4 coordinates: lying supine on tabletop (z_base = -15.4 cm)
+    // -------------------------------------------------------------------------
+    const anthroGroup = new THREE.Group();
+    anthroGroupRef.current = anthroGroup;
+    const skinMat = new THREE.MeshStandardMaterial({
+      color: "#f1c2a0",
+      roughness: 0.52,
+      metalness: 0.05,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+    });
+    skinMatRef.current = skinMat;
+
+    // Head & Brain: Geant4 y in [+28.4, +48.4], z in [-15.4, +2.6] -> center (0, 38.4, -6.4)
+    const pHead = new THREE.Mesh(new THREE.SphereGeometry(0.105, 20, 20), skinMat);
+    pHead.scale.set(0.85, 0.92, 1.05);
+    pHead.position.copy(g4To3(0, 38.4, -6.0));
+    anthroGroup.add(pHead);
+
+    // Neck
+    const pNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.058, 0.10, 16), skinMat);
+    pNeck.rotation.x = Math.PI / 2;
+    pNeck.position.copy(g4To3(0, 24.2, -8.4));
+    anthroGroup.add(pNeck);
+
+    // Torso Soft Tissue: Geant4 x in [-18,+18], y in [-40,+20], z in [-15.4,+4.6]
+    const pTorso = new THREE.Mesh(new THREE.CapsuleGeometry(0.165, 0.34, 12, 24), skinMat);
+    pTorso.rotation.x = Math.PI / 2;
+    pTorso.scale.set(1.12, 1.0, 0.65);
+    pTorso.position.copy(g4To3(0, -10.0, -5.4));
+    anthroGroup.add(pTorso);
+
+    // Arms resting at sides of torso
+    const pArmL = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.44, 8, 12), skinMat);
+    pArmL.rotation.x = Math.PI / 2;
+    pArmL.position.copy(g4To3(+21.0, -14.0, -9.0));
+    anthroGroup.add(pArmL);
+    const pArmR = pArmL.clone();
+    pArmR.position.copy(g4To3(-21.0, -14.0, -9.0));
+    anthroGroup.add(pArmR);
+
+    // Pelvis & Left/Right Legs extending toward couch foot (y in [-126, -40])
+    const pPelvis = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.17, 0.22), skinMat);
+    pPelvis.position.copy(g4To3(0, -51.0, -6.5));
+    anthroGroup.add(pPelvis);
+
+    const pLegL = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.56, 8, 16), skinMat);
+    pLegL.rotation.x = Math.PI / 2;
+    pLegL.position.copy(g4To3(+8.5, -94.0, -8.5));
+    anthroGroup.add(pLegL);
+    const pLegR = pLegL.clone();
+    pLegR.position.copy(g4To3(-8.5, -94.0, -8.5));
+    anthroGroup.add(pLegR);
+
+    // Internal Organs inside translucent torso (Lungs, Heart, Liver, Cortical Bone Spine, Tumour)
+    const lungMat = new THREE.MeshStandardMaterial({ color: "#38bdf8", emissive: "#0284c7", emissiveIntensity: 0.28, transparent: true, opacity: 0.65 });
+    const lungL = new THREE.Mesh(new THREE.CapsuleGeometry(0.052, 0.11, 8, 16), lungMat);
+    lungL.rotation.x = Math.PI / 2;
+    lungL.position.copy(g4To3(+9.5, +4.0, -4.4));
+    anthroGroup.add(lungL);
+    const lungR = lungL.clone();
+    lungR.position.copy(g4To3(-9.5, +4.0, -4.4));
+    anthroGroup.add(lungR);
+
+    const heartMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.048, 16, 16),
+      new THREE.MeshStandardMaterial({ color: "#f43f5e", emissive: "#be123c", emissiveIntensity: 0.35 })
+    );
+    heartMesh.position.copy(g4To3(+2.5, +6.5, -2.5));
+    anthroGroup.add(heartMesh);
+
+    const liverMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.11, 0.065, 0.11),
+      new THREE.MeshStandardMaterial({ color: "#b45309", roughness: 0.45 })
+    );
+    liverMesh.position.copy(g4To3(-7.0, -14.0, -4.0));
+    anthroGroup.add(liverMesh);
+
+    const boneMat = new THREE.MeshStandardMaterial({ color: "#f8fafc", roughness: 0.4 });
+    const spine = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.04, 0.56), boneMat);
+    spine.position.copy(g4To3(0, -10.0, -12.4));
+    anthroGroup.add(spine);
+
+    const tumour = new THREE.Mesh(
+      new THREE.SphereGeometry(0.042, 18, 18),
+      new THREE.MeshStandardMaterial({ color: "#ef4444", emissive: "#dc2626", emissiveIntensity: 0.85 })
+    );
+    tumour.position.copy(g4To3(0, 0, 0));
+    anthroGroup.add(tumour);
+
+    organRefs.current = {
+      body: [pHead, pNeck, pTorso, pArmL, pArmR, pPelvis, pLegL, pLegR],
+      lungs: [lungL, lungR],
+      spine: [spine],
+      heart: [heartMesh, liverMesh],
+      tumour: [tumour],
+    };
+
+    couchGroup.add(anthroGroup);
+
+    // Classic water-equivalent slab phantom (visible only when phantomMode === "slab")
+    const phantom = new THREE.Mesh(
+      new THREE.BoxGeometry(0.30, 0.15, 0.30),
+      new THREE.MeshPhysicalMaterial({
+        color: "#38bdf8",
+        transparent: true,
+        opacity: 0.72,
+        roughness: 0.12,
+        transmission: 0.25,
+      })
+    );
+    phantom.position.copy(g4To3(0, 0, -7.5));
+    phantom.visible = false;
+    slabMeshRef.current = phantom;
+    couchGroup.add(phantom);
+    scene.add(couchGroup);
+
+    // -------------------------------------------------------------------------
+    // 3 GREEN CLINICAL ALIGNMENT LASERS & GLOWING ISOCENTRE (Image 8)
+    // -------------------------------------------------------------------------
+    const laserMat = new THREE.LineBasicMaterial({ color: "#22c55e", transparent: true, opacity: 0.55 });
+    const addLaser = (a, b) => {
+      const g = new THREE.BufferGeometry().setFromPoints([a, b]);
+      scene.add(new THREE.Line(g, laserMat));
+    };
+    addLaser(g4To3(-350, 0, 0), g4To3(350, 0, 0));   // Lateral room lasers
+    addLaser(g4To3(0, 0, 165), g4To3(0, 0, -15));    // Ceiling vertical laser
+
+    const isoGlow = new THREE.Mesh(
+      new THREE.SphereGeometry(0.055, 20, 20),
+      new THREE.MeshBasicMaterial({ color: "#ef4444" })
+    );
+    isoGlow.position.set(0, 0, 0);
+    scene.add(isoGlow);
+
+    // Toggleable IEC 61217 Coordinate Axes (Image 1)
+    const iecGroup = new THREE.Group();
+    iecGroup.visible = false;
+    iecGroup.add(new THREE.AxesHelper(1.5));
+    iecGroupRef.current = iecGroup;
+    scene.add(iecGroup);
+
+    // Dynamic groups updated from Geant4 API data
+    const spheresGroup = new THREE.Group();
+    spheresGroupRef.current = spheresGroup;
+    scene.add(spheresGroup);
+
+    const trajGroup = new THREE.Group();
+    trajGroupRef.current = trajGroup;
+    scene.add(trajGroup);
+
+    // Real-time animated particle heads, fading comet trails, & concrete collision sparks
+    const animGroup = new THREE.Group();
+    animGroupRef.current = animGroup;
+    scene.add(animGroup);
+
+    const glowTex = makeGlowSprite();
+    const MAX_HEADS = 256;
+    const headGeo = new THREE.BufferGeometry();
+    headGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(MAX_HEADS * 3), 3));
+    headGeo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(MAX_HEADS * 3), 3));
+    headGeo.setDrawRange(0, 0);
+    const headMat = new THREE.PointsMaterial({
+      size: 0.24,
+      map: glowTex,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.98,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const headPts = new THREE.Points(headGeo, headMat);
+    headPts.frustumCulled = false;
+    headPointsRef.current = headPts;
+    animGroup.add(headPts);
+
+    const MAX_SPARKS = 256;
+    const sparkGeo = new THREE.BufferGeometry();
+    sparkGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(MAX_SPARKS * 3), 3));
+    sparkGeo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(MAX_SPARKS * 3), 3));
+    sparkGeo.setDrawRange(0, 0);
+    const sparkMat = new THREE.PointsMaterial({
+      size: 0.34,
+      map: glowTex,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const sparkPts = new THREE.Points(sparkGeo, sparkMat);
+    sparkPts.frustumCulled = false;
+    sparkPointsRef.current = sparkPts;
+    animGroup.add(sparkPts);
+
+    const MAX_TRAIL_VERTS = 18000;
+    const trailGeo = new THREE.BufferGeometry();
+    trailGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(MAX_TRAIL_VERTS * 3), 3));
+    trailGeo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(MAX_TRAIL_VERTS * 3), 3));
+    trailGeo.setDrawRange(0, 0);
+    const trailMat = new THREE.LineBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const trailLines = new THREE.LineSegments(trailGeo, trailMat);
+    trailLines.frustumCulled = false;
+    trailLineRef.current = trailLines;
+    animGroup.add(trailLines);
+
+    const volGroup = new THREE.Group();
+    volGroupRef.current = volGroup;
+    scene.add(volGroup);
+
+    // Static key architectural pin anchors
+    const pinAnchors = [
+      { id: "head", label: "LINAC Head", pos: () => g4To3(0, 0, 105), color: "#ef4444" },
+      { id: "iso", label: "Isocentre", pos: () => g4To3(0, 0, 8), color: "#38bdf8" },
+      { id: "couch", label: "Treatment Couch", pos: () => g4To3(0, -110, -25), color: "#94a3b8" },
+      { id: "wall", label: "Primary Wall (2.2 m)", pos: () => g4To3(365, 0, 120), color: "#f59e0b" },
+      { id: "maze", label: "Concrete L-Maze", pos: () => g4To3(-560, 140, 105), color: "#a855f7" },
+      { id: "door", label: "BPE + Pb Door", pos: () => g4To3(-560, -315, 85), color: "#14b8a6" },
+    ];
+
+    let animId = 0;
+    let frameTick = 0;
+    let lastNow = performance.now();
+    const animate = () => {
+      animId = requestAnimationFrame(animate);
+      const now = performance.now();
+      const dtSec = Math.min(0.05, (now - lastNow) / 1000);
+      lastNow = now;
+      controls.update();
+
+      // Smoothly animate C-arm gantry rotation to active Geant4 gantryAngleDeg
+      if (gantryPivotRef.current) {
+        gantryPivotRef.current.rotation.z +=
+          (targetGantryRadRef.current - gantryPivotRef.current.rotation.z) * 0.1;
+      }
+
+      // Advance & render real Geant4 time-sliced particle animation at 60 FPS
+      const showAnim = animEnabledRef.current && !showVolRef.current && animTracksRef.current.length > 0;
+      if (animGroupRef.current) animGroupRef.current.visible = showAnim;
+      if (trajGroupRef.current) trajGroupRef.current.visible = !showVolRef.current && !showAnim;
+
+      if (showAnim) {
+        if (animPlayingRef.current) {
+          // 14-second full log-time sweep from 1 ns -> tMax at 1.0x speed
+          animProgressRef.current += (dtSec / 14.0) * animSpeedRef.current;
+          if (animProgressRef.current > 1.0) animProgressRef.current = 0.0;
+        }
+        const tMin = 0.8;
+        const tMax = animMaxTimeNsRef.current;
+        const u = animProgressRef.current;
+        const tNow = tMin * Math.pow(tMax / tMin, u);
+        // Time-window fade tail width (proportional in log space so both ns & us look crisp)
+        const fadeStart = tNow * 0.18;
+
+        const tracks = animTracksRef.current;
+        const hPos = headPts.geometry.attributes.position.array;
+        const hCol = headPts.geometry.attributes.color.array;
+        const sPos = sparkPts.geometry.attributes.position.array;
+        const sCol = sparkPts.geometry.attributes.color.array;
+        const tPos = trailLines.geometry.attributes.position.array;
+        const tCol = trailLines.geometry.attributes.color.array;
+
+        let hCount = 0;
+        let sCount = 0;
+        let tVerts = 0;
+
+        for (let ti = 0; ti < tracks.length; ti++) {
+          const tr = tracks[ti];
+          const pts = tr.pts;
+          if (!pts.length || tNow < pts[0].t) continue;
+
+          for (let i = 0; i < pts.length - 1; i++) {
+            const a = pts[i];
+            const b = pts[i + 1];
+            if (a.t > tNow) break;
+
+            const segDone = tNow >= b.t;
+            const frac = segDone ? 1.0 : Math.max(0, Math.min(1, (tNow - a.t) / Math.max(1e-5, b.t - a.t)));
+            const ex = a.x + (b.x - a.x) * frac;
+            const ey = a.y + (b.y - a.y) * frac;
+            const ez = a.z + (b.z - a.z) * frac;
+
+            // Draw fading trail segment (bright near head, soft behind)
+            if (tVerts + 2 <= MAX_TRAIL_VERTS) {
+              const fadeA = Math.max(0.16, Math.min(1.0, (a.t - fadeStart) / Math.max(1e-4, tNow - fadeStart)));
+              const fadeB = segDone
+                ? Math.max(0.22, Math.min(1.0, (b.t - fadeStart) / Math.max(1e-4, tNow - fadeStart)))
+                : 1.0;
+              const o = tVerts * 3;
+              tPos[o] = a.x; tPos[o + 1] = a.y; tPos[o + 2] = a.z;
+              tPos[o + 3] = ex; tPos[o + 4] = ey; tPos[o + 5] = ez;
+              tCol[o] = b.r * fadeA; tCol[o + 1] = b.g * fadeA; tCol[o + 2] = b.b * fadeA;
+              tCol[o + 3] = b.r * fadeB; tCol[o + 4] = b.g * fadeB; tCol[o + 5] = b.b * fadeB;
+              tVerts += 2;
+            }
+
+            // Flash spark briefly right when neutron hits a real Geant4 interaction/capture vertex
+            if (segDone && b.inter > 0 && tNow >= b.t && tNow <= b.t * 1.45 + 12.0 && sCount < MAX_SPARKS) {
+              const so = sCount * 3;
+              sPos[so] = b.x; sPos[so + 1] = b.y; sPos[so + 2] = b.z;
+              // Capture/absorption flashes bright magenta-white; scatter flashes gold-white
+              if (b.inter === 2) {
+                sCol[so] = 1.0; sCol[so + 1] = 0.45; sCol[so + 2] = 0.95;
+              } else {
+                sCol[so] = 1.0; sCol[so + 1] = 0.88; sCol[so + 2] = 0.35;
+              }
+              sCount++;
+            }
+
+            // Active moving particle head on the currently traversed segment
+            if (!segDone && hCount < MAX_HEADS) {
+              const ho = hCount * 3;
+              hPos[ho] = ex; hPos[ho + 1] = ey; hPos[ho + 2] = ez;
+              hCol[ho] = b.r; hCol[ho + 1] = b.g; hCol[ho + 2] = b.b;
+              hCount++;
+              break;
+            }
+          }
+        }
+
+        headPts.geometry.attributes.position.needsUpdate = true;
+        headPts.geometry.attributes.color.needsUpdate = true;
+        headPts.geometry.setDrawRange(0, hCount);
+
+        sparkPts.geometry.attributes.position.needsUpdate = true;
+        sparkPts.geometry.attributes.color.needsUpdate = true;
+        sparkPts.geometry.setDrawRange(0, sCount);
+
+        trailLines.geometry.attributes.position.needsUpdate = true;
+        trailLines.geometry.attributes.color.needsUpdate = true;
+        trailLines.geometry.setDrawRange(0, tVerts);
+
+        if (frameTick % 5 === 0) {
+          setSliderVal(Math.round(u * 1000));
+          setSimTimeNs(tNow);
+          setActiveMovingCount(hCount);
+        }
+      }
+
+      renderer.render(scene, camera);
+
+      // Update projected HTML pin positions every 4 frames for crisp 60fps
+      frameTick++;
+      if (frameTick % 4 === 0 && container.clientWidth > 0) {
+        const w = container.clientWidth;
+        const h = container.clientHeight;
+        const nextPins = pinAnchors.map((a) => {
+          const v = a.pos().clone().project(camera);
+          return {
+            id: a.id,
+            label: a.label,
+            color: a.color,
+            x: (v.x * 0.5 + 0.5) * w,
+            y: (-v.y * 0.5 + 0.5) * h,
+            visible: v.z < 1 && v.x >= -1 && v.x <= 1 && v.y >= -1 && v.y <= 1,
+          };
+        });
+        setProjectedPins(nextPins);
+      }
+    };
+    animate();
+
+    const onResize = () => {
+      if (!container) return;
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      if (w === 0 || h === 0) return;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    };
+    const ro = new ResizeObserver(onResize);
+    ro.observe(container);
+
+    return () => {
+      cancelAnimationFrame(animId);
+      ro.disconnect();
+      controls.dispose();
+      renderer.dispose();
+    };
+  }, [initialVolumetric]);
+
+  // ---------------------------------------------------------------------------
+  // 2. Toggle X-Ray Head Cutaway & IEC 61217 Axes
+  // ---------------------------------------------------------------------------
+  useEffect(() => {
+    if (headShellMatRef.current) {
+      headShellMatRef.current.opacity = xrayHead ? 0.22 : 1.0;
+      headShellMatRef.current.needsUpdate = true;
+    }
+    if (internalHeadGroupRef.current) {
+      internalHeadGroupRef.current.visible = xrayHead;
+    }
+  }, [xrayHead]);
+
+  useEffect(() => {
+    if (iecGroupRef.current) iecGroupRef.current.visible = showIEC;
+  }, [showIEC]);
+
+  useEffect(() => {
+    const isAnthro = showPatient && phantomMode !== "slab";
+    const isSlab = showPatient && phantomMode === "slab";
+    if (anthroGroupRef.current) anthroGroupRef.current.visible = isAnthro;
+    if (slabMeshRef.current) slabMeshRef.current.visible = isSlab;
+  }, [showPatient, phantomMode]);
+
+  // Synchronize individual anatomy checkboxes & translucent body opacity live
+  useEffect(() => {
+    if (skinMatRef.current) {
+      skinMatRef.current.opacity = Math.max(0.06, Math.min(1.0, bodyOpacity));
+      skinMatRef.current.needsUpdate = true;
+    }
+    const vis = anatomyVisibility || { body: true, lungs: true, spine: true, heart: true, tumour: true };
+    const refs = organRefs.current;
+    refs.body.forEach((m) => { m.visible = vis.body !== false; });
+    refs.lungs.forEach((m) => { m.visible = vis.lungs !== false; });
+    refs.spine.forEach((m) => { m.visible = vis.spine !== false; });
+    refs.heart.forEach((m) => { m.visible = vis.heart !== false; });
+    refs.tumour.forEach((m) => { m.visible = vis.tumour !== false; });
+  }, [anatomyVisibility, bodyOpacity]);
+
+  // Render real Stage A (gamma,n) birth vertices inside head when X-Ray mode is on
+  useEffect(() => {
+    const grp = birthsGroupRef.current;
+    if (!grp) return;
+    while (grp.children.length) grp.remove(grp.children[0]);
+    if (!stageABirths || stageABirths.length === 0) return;
+
+    const pts = [];
+    for (let i = 0; i < Math.min(400, stageABirths.length); i++) {
+      const b = stageABirths[i];
+      const v = g4To3(b.x_cm, b.y_cm, b.z_cm);
+      pts.push(v.x, v.y, v.z);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
+    const mat = new THREE.PointsMaterial({ color: "#facc15", size: 0.035 });
+    grp.add(new THREE.Points(geo, mat));
+  }, [stageABirths]);
+
+  // ---------------------------------------------------------------------------
+  // 3. Render P01–P11 Virtual Scoring Spheres (colored by real H*(10))
+  // ---------------------------------------------------------------------------
+  useEffect(() => {
+    const grp = spheresGroupRef.current;
+    if (!grp) return;
+    while (grp.children.length) grp.remove(grp.children[0]);
+    if (!positions.length) return;
+
+    const maxH = Math.max(...positions.map((p) => p.Hstar10_mSv_per_Gy), 1e-6);
+    for (const p of positions) {
+      const ratio = p.Hstar10_mSv_per_Gy > 0
+        ? Math.max(0.08, (Math.log10(p.Hstar10_mSv_per_Gy) - Math.log10(maxH * 1e-4)) / 4.0)
+        : 0.05;
+      const col = turboColor(ratio);
+      const mesh = new THREE.Mesh(
+        new THREE.SphereGeometry(0.11, 16, 16),
+        new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.45, roughness: 0.3 })
+      );
+      mesh.position.copy(g4To3(p.x_cm, p.y_cm, p.z_cm));
+      grp.add(mesh);
+    }
+  }, [positions]);
+
+  // ---------------------------------------------------------------------------
+  // 4. Build Static & Time-Animated Geant4 3D Particle Tracks (Orthogonal Filters)
+  // ---------------------------------------------------------------------------
+  useEffect(() => {
+    const grp = trajGroupRef.current;
+    if (!grp) return;
+    while (grp.children.length) grp.remove(grp.children[0]);
+    if (showVolumetric || !trajectories.length) {
+      animTracksRef.current = [];
+      return;
+    }
+
+    const uncolSegs = [];
+    const fastScatSegs = [];
+    const epiScatSegs = [];
+    const thermScatSegs = [];
+    const gammaSegs = [];
+    const compiledAnim = [];
+    let maxT = 150000;
+
+    for (let tIdx = 0; tIdx < trajectories.length; tIdx++) {
+      const tr = trajectories[tIdx];
+      const pdg = tr.pdg || 2112;
+      const pts = tr.points;
+      const animPts = [];
+      // Tiny pulse-width spread (0..6 ns) like real LINAC RF bunch
+      const tOffset = (tIdx % 12) * 0.5;
+
+      for (let i = 0; i < pts.length; i++) {
+        const pt = pts[i];
+        const p3 = g4To3(pt[0], pt[1], pt[2]);
+        const eMeV = pt[3];
+        const scattered = pt[4] === 1;
+        const tNs = (pt.length >= 6 ? pt[5] : i * 40.0) + tOffset;
+        const inter = pt.length >= 7 ? pt[6] : (i > 0 ? 1 : 0);
+        const isTh = eMeV < 5e-7;
+        const isFast = eMeV >= 0.1;
+        const isEpi = !isTh && !isFast;
+
+        let r = 0.13, g = 0.83, b = 0.93; // Cyan uncollided
+        if (pdg === 22) {
+          r = 0.98; g = 0.80; b = 0.08; // Gold capture gamma
+        } else if (scattered) {
+          if (isTh) { r = 0.75; g = 0.52; b = 0.99; }
+          else if (isEpi) { r = 0.29; g = 0.87; b = 0.50; }
+          else { r = 0.98; g = 0.57; b = 0.24; }
+        }
+
+        const energyAllowed = pdg === 22 || (!isTh || showThermal) && (!isEpi || showEpi) && (!isFast || showFast);
+        const histAllowed = pdg === 22 || (!scattered ? showUncollided : showRoomScat);
+        if (energyAllowed && histAllowed) {
+          animPts.push({ x: p3.x, y: p3.y, z: p3.z, t: tNs, r, g, b, inter });
+          if (tNs > maxT && tNs < 2.5e6) maxT = tNs;
+        }
+
+        if (i > 0 && energyAllowed && histAllowed) {
+          const prev = pts[i - 1];
+          const pA = g4To3(prev[0], prev[1], prev[2]);
+          if (pdg === 22) {
+            gammaSegs.push(pA.x, pA.y, pA.z, p3.x, p3.y, p3.z);
+          } else if (!scattered) {
+            uncolSegs.push(pA.x, pA.y, pA.z, p3.x, p3.y, p3.z);
+          } else if (isTh) {
+            thermScatSegs.push(pA.x, pA.y, pA.z, p3.x, p3.y, p3.z);
+          } else if (isEpi) {
+            epiScatSegs.push(pA.x, pA.y, pA.z, p3.x, p3.y, p3.z);
+          } else {
+            fastScatSegs.push(pA.x, pA.y, pA.z, p3.x, p3.y, p3.z);
+          }
+        }
+      }
+      if (animPts.length >= 2) compiledAnim.push({ pdg, pts: animPts });
+    }
+
+    animTracksRef.current = compiledAnim;
+    animMaxTimeNsRef.current = Math.min(1.5e6, Math.max(50000, maxT));
+
+    const addSegLines = (arr, hex, opacity) => {
+      if (!arr.length) return;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(arr, 3));
+      const mat = new THREE.LineBasicMaterial({ color: hex, transparent: true, opacity });
+      grp.add(new THREE.LineSegments(geo, mat));
+    };
+
+    addSegLines(uncolSegs, "#22d3ee", 0.82);
+    addSegLines(fastScatSegs, "#fb923c", 0.62);
+    addSegLines(epiScatSegs, "#4ade80", 0.48);
+    addSegLines(thermScatSegs, "#c084fc", 0.44);
+    addSegLines(gammaSegs, "#facc15", 0.55);
+  }, [trajectories, showUncollided, showRoomScat, showFast, showEpi, showThermal, showVolumetric]);
+
+  // ---------------------------------------------------------------------------
+  // 5. Render REAL Geant4 3D Volumetric Cutaway Voxels (Z-Slice + Uncertainty Mask)
+  // ---------------------------------------------------------------------------
+  useEffect(() => {
+    const grp = volGroupRef.current;
+    if (!grp) return;
+    while (grp.children.length) grp.remove(grp.children[0]);
+    if (!showVolumetric || !volume3d || !volume3d.voxels || !volume3d.voxels.length) return;
+
+    const { nx, ny, nz, xmin, xmax, ymin, ymax, zmin, zmax, voxels } = volume3d;
+    const dx = (xmax - xmin) / nx;
+    const dy = (ymax - ymin) / ny;
+    const dz = (zmax - zmin) / nz;
+
+    const metricIdx = { hstar10: 3, phi_total: 4, phi_fast: 5, phi_thermal: 6, rel_unc: 7 }[voxelMetric] ?? 3;
+    const filtered = [];
+    for (let i = 0; i < voxels.length; i++) {
+      const v = voxels[i];
+      if (v[2] >= maxZLayer) continue;
+      const isV2 = v.length >= 8;
+      const relU = isV2 ? v[7] : 0.0;
+      if (relU > maxRelUnc) continue;
+      const val = isV2 ? v[metricIdx] : v[3];
+      if (val > 0) filtered.push([v[0], v[1], v[2], val]);
+    }
+    if (!filtered.length) return;
+
+    const vals = filtered.map((v) => v[3]);
+    const maxV = Math.max(...vals, 1e-6);
+    const minLog = Math.log10(maxV * 1e-3);
+    const maxLog = Math.log10(maxV);
+
+    const geo = new THREE.BoxGeometry((dx / 100) * 0.96, (dz / 100) * 0.96, (dy / 100) * 0.96);
+    const mat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.65, depthWrite: false });
+    const inst = new THREE.InstancedMesh(geo, mat, filtered.length);
+
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < filtered.length; i++) {
+      const [ix, iy, iz, val] = filtered[i];
+      const xc = xmin + (ix + 0.5) * dx;
+      const yc = ymin + (iy + 0.5) * dy;
+      const zc = zmin + (iz + 0.5) * dz;
+      dummy.position.copy(g4To3(xc, yc, zc));
+      dummy.updateMatrix();
+      inst.setMatrixAt(i, dummy.matrix);
+
+      const t = voxelMetric === "rel_unc"
+        ? Math.min(1, Math.max(0, val))
+        : (Math.log10(Math.max(val, maxV * 1e-3)) - minLog) / Math.max(1e-6, maxLog - minLog);
+      inst.setColorAt(i, turboColor(t));
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    grp.add(inst);
+  }, [volume3d, showVolumetric, voxelMetric, maxZLayer, maxRelUnc]);
+
+  // Camera HUD helpers
+  const resetView = () => {
+    if (!cameraRef.current || !controlsRef.current) return;
+    cameraRef.current.position.set(4.8, 5.4, 7.6);
+    controlsRef.current.target.set(-1.1, 0.0, 0.15);
+    controlsRef.current.update();
+  };
+  const topView = () => {
+    if (!cameraRef.current || !controlsRef.current) return;
+    cameraRef.current.position.set(-1.1, 11.8, 0.01);
+    controlsRef.current.target.set(-1.1, 0.0, 0.0);
+    controlsRef.current.update();
+  };
+  const zoomBy = (factor) => {
+    if (!cameraRef.current || !controlsRef.current) return;
+    const dir = cameraRef.current.position.clone().sub(controlsRef.current.target);
+    dir.multiplyScalar(factor);
+    cameraRef.current.position.copy(controlsRef.current.target).add(dir);
+    controlsRef.current.update();
+  };
+
+  return (
+    <div className="relative w-full h-full min-h-[340px] rounded-b-2xl overflow-hidden bg-[#0b0c10] select-none">
+      <div ref={mountRef} className="w-full h-full" />
+
+      {/* Projected Floating Callout Pins */}
+      {showLabels &&
+        projectedPins.map(
+          (p) =>
+            p.visible && (
+              <div
+                key={p.id}
+                style={{ left: p.x, top: p.y }}
+                className="pointer-events-none absolute -translate-x-1/2 -translate-y-full px-2.5 py-0.5 rounded-full bg-black/75 backdrop-blur-md border border-white/20 text-[10px] font-semibold text-white whitespace-nowrap shadow flex items-center gap-1.5"
+              >
+                <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: p.color }} />
+                {p.label}
+              </div>
+            )
+        )}
+
+      {/* Top-Left Live Geant4 Time-Based Particle Animation HUD (Text-only, zero icons) */}
+      {!compact && !showVolumetric && trajectories.length > 0 && (
+        <div className="absolute top-3 left-3 flex flex-wrap items-center gap-1.5 bg-black/75 backdrop-blur-md border border-white/15 rounded-xl px-2.5 py-1.5 text-[10.5px] text-white shadow-lg max-w-[calc(100%-64px)]">
+          <button
+            onClick={() => {
+              if (!animEnabled) { setAnimEnabled(true); setIsPlaying(true); }
+              else setIsPlaying((p) => !p);
+            }}
+            className={`${isPlaying && animEnabled ? "btn-danger" : "btn-primary"} px-2.5 py-0.5 rounded-lg font-semibold cursor-pointer`}
+          >
+            {isPlaying && animEnabled ? "Pause" : "Play"}
+          </button>
+          <button
+            onClick={() => {
+              animProgressRef.current = 0.0;
+              setSliderVal(0);
+              setSimTimeNs(0.8);
+              setAnimEnabled(true);
+            }}
+            className="btn-danger px-2 py-0.5 rounded-lg font-semibold cursor-pointer"
+          >
+            Reset
+          </button>
+
+          <input
+            type="range"
+            min={0}
+            max={1000}
+            value={sliderVal}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              setAnimEnabled(true);
+              setSliderVal(v);
+              animProgressRef.current = v / 1000;
+            }}
+            className="w-24 sm:w-32 accent-[#075C3B] cursor-pointer"
+            title="Scrub real Geant4 physical simulation time (log scale: ns to µs)"
+          />
+
+          <span className="font-mono font-bold text-white min-w-[66px] text-right">
+            {formatSimTime(simTimeNs)}
+          </span>
+          <span className="hidden md:inline text-[10px] px-2 py-0.5 rounded-full bg-white/8 border border-white/15 text-zinc-200 font-medium">
+            {phaseForTime(simTimeNs)}
+          </span>
+
+          <select
+            value={playbackSpeed}
+            onChange={(e) => setPlaybackSpeed(Number(e.target.value))}
+            className="bg-black/80 text-white border border-white/20 rounded-lg px-1.5 py-0.5 text-[10px] font-mono cursor-pointer"
+          >
+            <option value={0.5}>0.5×</option>
+            <option value={1.0}>1×</option>
+            <option value={2.0}>2×</option>
+            <option value={5.0}>5×</option>
+          </select>
+
+          <button
+            onClick={() => setAnimEnabled((v) => !v)}
+            className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold cursor-pointer border ${
+              animEnabled
+                ? "bg-[#075C3B]/80 text-white border-white/25"
+                : "bg-white/5 text-zinc-300 border-white/15"
+            }`}
+          >
+            {animEnabled ? `Live (${activeMovingCount})` : "Static"}
+          </button>
+        </div>
+      )}
+
+      {/* Right-side Text-Only Camera Controls (Zero icons outside sidebar) */}
+      {!compact && (
+        <div className="absolute top-3 right-3 flex flex-col gap-1.5">
+          {[
+            { label: "Home", title: "Isometric Home View", onClick: resetView },
+            { label: "+", title: "Zoom In", onClick: () => zoomBy(0.82) },
+            { label: "-", title: "Zoom Out", onClick: () => zoomBy(1.22) },
+            { label: "Top", title: "Top Floorplan View", onClick: topView },
+          ].map((btn, idx) => (
+            <button
+              key={idx}
+              title={btn.title}
+              onClick={btn.onClick}
+              className="px-2 h-7 rounded-lg bg-black/75 hover:bg-[#075C3B] text-white text-[10px] font-semibold border border-white/20 flex items-center justify-center shadow transition cursor-pointer backdrop-blur-md"
+            >
+              {btn.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Bottom-Left Legend & Orthogonal Filters (Monochrome Glass + Deep Green Active) */}
+      {!compact && (
+        <div className="absolute bottom-3 left-3 right-3 sm:right-auto flex flex-wrap items-center gap-1 bg-black/78 backdrop-blur-md border border-white/15 rounded-xl px-2.5 py-1.5 text-[10px] text-white">
+          {!showVolumetric ? (
+            <>
+              <button
+                onClick={() => setShowUncollided((v) => !v)}
+                className={`px-2 py-0.5 rounded-md flex items-center gap-1.5 cursor-pointer border ${showUncollided ? "bg-white/12 text-white border-white/25" : "border-transparent opacity-40"}`}
+              >
+                <span className="w-2 h-0.5 bg-cyan-400 inline-block" /> Uncol
+              </button>
+              <button
+                onClick={() => setShowRoomScat((v) => !v)}
+                className={`px-2 py-0.5 rounded-md cursor-pointer border ${showRoomScat ? "bg-white/12 text-white border-white/25" : "border-transparent opacity-40"}`}
+              >
+                R-Scat
+              </button>
+              <span className="text-white/20">·</span>
+              <button
+                onClick={() => setShowFast((v) => !v)}
+                className={`px-2 py-0.5 rounded-md flex items-center gap-1.5 cursor-pointer border ${showFast ? "bg-white/12 text-white border-white/25" : "border-transparent opacity-40"}`}
+              >
+                <span className="w-2 h-0.5 bg-amber-400 inline-block" /> Fast
+              </button>
+              <button
+                onClick={() => setShowEpi((v) => !v)}
+                className={`px-2 py-0.5 rounded-md flex items-center gap-1.5 cursor-pointer border ${showEpi ? "bg-white/12 text-white border-white/25" : "border-transparent opacity-40"}`}
+              >
+                <span className="w-2 h-0.5 bg-emerald-400 inline-block" /> Epi
+              </button>
+              <button
+                onClick={() => setShowThermal((v) => !v)}
+                className={`px-2 py-0.5 rounded-md flex items-center gap-1.5 cursor-pointer border ${showThermal ? "bg-white/12 text-white border-white/25" : "border-transparent opacity-40"}`}
+              >
+                <span className="w-2 h-0.5 bg-purple-400 inline-block" /> Th
+              </button>
+            </>
+          ) : (
+            <span className="text-zinc-200 font-semibold px-1 whitespace-nowrap font-mono">
+              3D Voxels ({volume3d?.scored_voxels || volume3d?.voxels?.length || 0} / {volume3d?.total_voxels || 21504})
+            </span>
+          )}
+          <span className="text-white/20">|</span>
+          <button
+            onClick={() => setShowVolumetric((v) => !v)}
+            className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer whitespace-nowrap ${showVolumetric ? "bg-[#075C3B] text-white" : "hover:bg-white/10 text-zinc-300"}`}
+          >
+            3D Dose
+          </button>
+          <button
+            onClick={() => setXrayHead((v) => !v)}
+            className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer whitespace-nowrap ${xrayHead ? "bg-[#075C3B] text-white" : "hover:bg-white/10 text-zinc-300"}`}
+          >
+            X-Ray
+          </button>
+          <button
+            onClick={() => setShowIEC((v) => !v)}
+            className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer whitespace-nowrap ${showIEC ? "bg-[#075C3B] text-white" : "hover:bg-white/10 text-zinc-300"}`}
+          >
+            IEC
+          </button>
+          <button
+            onClick={() => setShowPatient((v) => !v)}
+            className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer whitespace-nowrap ${showPatient ? "bg-[#075C3B] text-white" : "hover:bg-white/10 text-zinc-300"}`}
+          >
+            Patient
+          </button>
+          <button
+            onClick={() => setShowLabels((v) => !v)}
+            className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer whitespace-nowrap ${showLabels ? "bg-white/20 text-white" : "hover:bg-white/10 text-zinc-400"}`}
+          >
+            Pins
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

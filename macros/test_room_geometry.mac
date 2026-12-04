@@ -1,0 +1,9 @@
+# Stage B ORCI Treatment Room Geometry Overlap Test
+/run/numberOfThreads 4
+/orci/geometry/mode room
+/orci/geometry/concreteHFraction 0.010
+/run/initialize
+
+/geometry/test/tolerance 0.001 mm
+/geometry/test/resolution 1000
+/geometry/test/run

@@ -1,0 +1,17 @@
+{
+  "description": "Proposed P1-P10 virtual scoring spheres for ORCI treatment room (Phase 6-7)",
+  "status": "baseline_coordinates_relative_to_isocenter_origin",
+  "scoring_sphere_radius_cm": 10.0,
+  "positions": [
+    { "id": "P01", "label": "Near LINAC head",      "x_cm":    0.0, "y_cm":   0.0, "z_cm":  80.0, "purpose": "Neutron source leakage" },
+    { "id": "P02", "label": "Isocentre",            "x_cm":    0.0, "y_cm":   0.0, "z_cm":   0.0, "purpose": "Treatment centre neutron field" },
+    { "id": "P03", "label": "Patient plane (50cm)", "x_cm":    0.0, "y_cm":  50.0, "z_cm":   0.0, "purpose": "Out-of-field patient couch exposure" },
+    { "id": "P04", "label": "Near primary wall",    "x_cm":  300.0, "y_cm":   0.0, "z_cm":   0.0, "purpose": "Primary wall-scattered contribution" },
+    { "id": "P05", "label": "Near secondary wall",  "x_cm":    0.0, "y_cm": -280.0, "z_cm":  0.0, "purpose": "Secondary wall spatial distribution" },
+    { "id": "P06", "label": "Near floor",           "x_cm":  100.0, "y_cm":   0.0, "z_cm": -110.0, "purpose": "Lower-region room scatter" },
+    { "id": "P07", "label": "Near ceiling",         "x_cm":  100.0, "y_cm":   0.0, "z_cm":  150.0, "purpose": "Upper-region room scatter" },
+    { "id": "P08", "label": "Inner maze opening",   "x_cm": -320.0, "y_cm": 220.0, "z_cm":   0.0, "purpose": "Neutron transport entering maze" },
+    { "id": "P09", "label": "Midway along maze",    "x_cm": -320.0, "y_cm": -80.0, "z_cm":   0.0, "purpose": "Maze thermalization & attenuation" },
+    { "id": "P10", "label": "Maze entrance / door", "x_cm": -320.0, "y_cm": -360.0, "z_cm":  0.0, "purpose": "TAEC/ICRP occupational dose check" }
+  ]
+}

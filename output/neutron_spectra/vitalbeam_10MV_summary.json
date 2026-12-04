@@ -1,0 +1,25 @@
+{
+  "n_primary_electrons": 100000,
+  "field_size_cm": 10.00,
+  "photo_nuclear_bias_factor": 3.000000e+02,
+  "photoneutrons_born_raw": 72,
+  "photoneutrons_born_weighted": 5.821174e-01,
+  "neutrons_captured_head_weighted": 0.000000e+00,
+  "head_capture_fraction": 0.000000e+00,
+  "source_strength_Qn_n_per_e": 5.821174e-06,
+  "neutrons_leaked_raw": 65,
+  "neutrons_leaked_weighted": 5.121603e-01,
+  "leakage_fraction": 8.798231e-01,
+  "iso_voxel_mass_kg": 3.200000e-02,
+  "iso_photon_dose_Gy_per_e": 4.556708e-16,
+  "normalized_Qn_n_per_Gy": 1.277495e+10,
+  "component_yields_weighted": {
+    "Target_W": 5.054534e-02,
+    "Target_Cu": 0.000000e+00,
+    "PrimaryCollimator_W": 3.325729e-01,
+    "FlatteningFilter_Cu": 0.000000e+00,
+    "SecondaryJaws_W": 1.954603e-01,
+    "HeadShielding_Pb": 3.538827e-03,
+    "Other": 0.000000e+00
+  }
+}

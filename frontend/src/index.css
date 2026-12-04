@@ -1,0 +1,128 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+    background-color: #050505;
+    color: #ffffff;
+    overflow: hidden;
+  }
+
+  /* Hide scrollbars everywhere while keeping full smooth scrolling */
+  * {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  *::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+
+  select option {
+    background-color: #0b0b0e;
+    color: #ffffff;
+  }
+}
+
+/* Immersive monochrome atmospheric LINAC bunker background layer */
+.orci-backdrop {
+  background-color: #050505;
+  background-image:
+    radial-gradient(circle at 52% 24%, rgba(255, 255, 255, 0.085) 0%, rgba(255, 255, 255, 0.02) 32%, transparent 62%),
+    radial-gradient(circle at 86% 84%, rgba(7, 92, 59, 0.22) 0%, transparent 45%),
+    radial-gradient(circle at 12% 78%, rgba(255, 255, 255, 0.05) 0%, transparent 40%),
+    linear-gradient(rgba(255, 255, 255, 0.028) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.028) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 48px 48px, 48px 48px;
+}
+
+/* Primary frosted dark glass panel */
+.glass-panel {
+  background: rgba(18, 18, 22, 0.56);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  border-radius: 16px;
+}
+
+/* Higher-opacity dark glass for dense scientific tables & live console */
+.glass-panel-dense {
+  background: rgba(10, 10, 13, 0.84);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  border-radius: 16px;
+}
+
+/* Subtle floating glass pill/chip */
+.glass-chip {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+/* Primary action button: pure deep green (#075C3B) with pure white text */
+.btn-primary {
+  background-color: #075C3B;
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  transition: background-color 160ms ease, transform 120ms ease, box-shadow 160ms ease;
+}
+.btn-primary:hover:not(:disabled) {
+  background-color: #097249;
+  box-shadow: 0 0 22px rgba(7, 92, 59, 0.45);
+}
+.btn-primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Stop / Reset / Hide action button: pure red (#CC0000) with pure white text */
+.btn-danger {
+  background-color: #CC0000;
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  transition: background-color 160ms ease, transform 120ms ease, box-shadow 160ms ease;
+}
+.btn-danger:hover:not(:disabled) {
+  background-color: #E00000;
+  box-shadow: 0 0 22px rgba(204, 0, 0, 0.48);
+}
+.btn-danger:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Secondary action button: transparent glass with restrained white border */
+.btn-secondary {
+  background: rgba(255, 255, 255, 0.04);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+.btn-secondary:hover {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.36);
+}
+
+/* Dark glass form controls */
+.glass-input {
+  background: rgba(10, 10, 13, 0.72);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 10px;
+}
+.glass-input:focus {
+  outline: none;
+  border-color: #075C3B;
+  box-shadow: 0 0 0 2px rgba(7, 92, 59, 0.35);
+}

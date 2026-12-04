@@ -1,0 +1,73 @@
+{
+  "facility": "Ocean Road Cancer Institute (ORCI), Dar es Salaam, Tanzania",
+  "configuration_status": "literature_verified_fleet_with_baseline_head_dimensions",
+  "references": [
+    "PMC9543005 (Journal of Medical Physics, 2022): 6 MV Varian VitalBeam Geant4 multithreaded study at ORCI/UDSM",
+    "IAEA Safety Reports Series No. 47 (2006): Radiation Protection in the Design of Radiotherapy Facilities",
+    "NCRP Report No. 151 (2005): Structural Shielding Design and Evaluation for Megavoltage X- and Gamma-Ray Radiotherapy Facilities"
+  ],
+  "linac_fleet": [
+    {
+      "id": "orci_vitalbeam",
+      "manufacturer": "Varian Medical Systems",
+      "model": "VitalBeam (TrueBeam-class head architecture)",
+      "installed_year": 2019,
+      "units": 2,
+      "routine_clinical_energy_mv": 6,
+      "hardware_supported_photon_energies_mv": [6, 10, 15],
+      "study_role": "primary_simulation_model",
+      "mlc": "Millennium 120-leaf (Tungsten alloy)"
+    },
+    {
+      "id": "orci_elekta_harmony",
+      "manufacturer": "Elekta",
+      "model": "Harmony",
+      "installed_year": 2026,
+      "units": 1,
+      "routine_clinical_energy_mv": 6,
+      "study_role": "documented_secondary_unit"
+    }
+  ],
+  "simulation_scenarios": {
+    "primary_photoneutron_case": {
+      "nominal_energy_mv": 15,
+      "electron_mean_energy_mev": 15.2,
+      "electron_energy_sigma_mev": 0.30,
+      "electron_spot_sigma_mm": 1.2,
+      "expected_photoneutrons": true
+    },
+    "intermediate_comparison_case": {
+      "nominal_energy_mv": 10,
+      "electron_mean_energy_mev": 10.5,
+      "electron_energy_sigma_mev": 0.20,
+      "electron_spot_sigma_mm": 1.2,
+      "expected_photoneutrons": true
+    },
+    "negative_control_and_pdd_validation": {
+      "nominal_energy_mv": 6,
+      "electron_mean_energy_mev": 6.2,
+      "electron_energy_sigma_mev": 0.12,
+      "electron_spot_sigma_mm": 1.1,
+      "expected_photoneutrons": false,
+      "note": "Below ~7.4 MeV (gamma,n) threshold in tungsten; validates zero neutron production and benchmarks PDD against ORCI PMC9543005."
+    }
+  },
+  "milestone1_head_geometry_cm": {
+    "status": "open_literature_truebeam_vitalbeam_baseline",
+    "sad_cm": 100.0,
+    "target_w_thickness_cm": 0.0889,
+    "target_cu_backing_thickness_cm": 0.1575,
+    "target_radius_cm": 0.60,
+    "primary_collimator_material": "G4_W",
+    "primary_collimator_height_cm": 6.0,
+    "primary_collimator_outer_radius_cm": 4.5,
+    "primary_collimator_inner_top_radius_cm": 0.35,
+    "primary_collimator_inner_bottom_radius_cm": 1.65,
+    "flattening_filter_material": "G4_Cu",
+    "flattening_filter_height_cm": 2.2,
+    "flattening_filter_base_radius_cm": 2.8,
+    "secondary_jaws_material": "G4_W",
+    "secondary_jaws_thickness_cm": 7.8,
+    "head_shielding_material": "G4_Pb"
+  }
+}

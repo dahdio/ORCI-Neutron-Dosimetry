@@ -1,0 +1,21 @@
+# ORCI Varian VitalBeam 10 MV: Milestone 1 Photoneutron Comparison Run
+/run/numberOfThreads 4
+/orci/physics/photoNuclearBias 300.0
+/run/initialize
+
+# Primary electron beam: 10.5 MeV Gaussian (sigma = 0.20 MeV), 1.2 mm spot
+/gps/particle e-
+/gps/pos/type Beam
+/gps/pos/shape Circle
+/gps/pos/centre 0. 0. 102. cm
+/gps/pos/sigma_r 1.2 mm
+/gps/direction 0. 0. -1.
+/gps/ene/type Gauss
+/gps/ene/mono 10.5 MeV
+/gps/ene/sigma 0.20 MeV
+
+/orci/output/format csv
+/orci/output/prefix output/neutron_spectra/vitalbeam_10MV
+
+/run/printProgress 20000
+/run/beamOn 100000

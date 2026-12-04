@@ -1,0 +1,41 @@
+# C++ / Geant4 build artifacts
+b/
+build/
+out/
+*.exe
+*.dll
+*.pdb
+*.ilk
+*.obj
+*.sln
+*.vcxproj*
+
+# Python virtual environment & bytecode
+.venv/
+__pycache__/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+
+# Frontend Node / Vite build artifacts
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# Logs & heavy binary dumps
+output/logs/
+*.log
+*.root
+*.heprep
+*.wrl
+*.prim
+
+# Temporary live test outputs
+output/dose_maps/live_*
+
+# IDE & OS
+.vscode/
+.vs/
+.idea/
+.DS_Store
+Thumbs.db

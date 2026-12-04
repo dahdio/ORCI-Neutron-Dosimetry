@@ -1,0 +1,21 @@
+# ORCI Varian VitalBeam 6 MV: Negative Control (below ~7.4 MeV W (gamma,n) threshold -> 0 neutrons)
+/run/numberOfThreads 4
+/orci/physics/photoNuclearBias 200.0
+/run/initialize
+
+# Primary electron beam: 6.2 MeV Gaussian (sigma = 0.12 MeV), 1.1 mm spot
+/gps/particle e-
+/gps/pos/type Beam
+/gps/pos/shape Circle
+/gps/pos/centre 0. 0. 102. cm
+/gps/pos/sigma_r 1.1 mm
+/gps/direction 0. 0. -1.
+/gps/ene/type Gauss
+/gps/ene/mono 6.2 MeV
+/gps/ene/sigma 0.12 MeV
+
+/orci/output/format csv
+/orci/output/prefix output/neutron_spectra/vitalbeam_06MV_control
+
+/run/printProgress 5000
+/run/beamOn 20000

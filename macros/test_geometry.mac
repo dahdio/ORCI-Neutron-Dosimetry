@@ -1,0 +1,13 @@
+# Milestone 1 Geometry Overlap & Physics Registration Verification
+/run/numberOfThreads 4
+/orci/physics/photoNuclearBias 100.0
+/run/initialize
+
+# Verify gamma processes (must show photonNuclear)
+/particle/select gamma
+/particle/process/dump
+
+# Run Geant4 geometric overlap test across all LINAC head & phantom volumes
+/geometry/test/tolerance 0.001 mm
+/geometry/test/resolution 1000
+/geometry/test/run

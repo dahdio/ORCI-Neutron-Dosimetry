@@ -1,0 +1,28 @@
+# Interactive Visualization Macro (Win32 OpenGL)
+/run/numberOfThreads 1
+/orci/physics/photoNuclearBias 500.0
+/run/initialize
+
+/vis/open OGL 900x700-0+0
+/vis/viewer/set/autoRefresh false
+/vis/verbose errors
+
+/vis/drawVolume
+/vis/viewer/set/viewpointVector 1 0.3 0.2
+/vis/viewer/set/upVector 0 0 1
+/vis/viewer/set/targetPoint 0 0 65 cm
+/vis/viewer/zoomTo 1.6
+
+/vis/scene/add/axes 0 0 0 25 cm
+/vis/scene/add/trajectories smooth
+/vis/modeling/trajectories/create/drawByParticleID
+/vis/modeling/trajectories/drawByParticleID-0/set e- red
+/vis/modeling/trajectories/drawByParticleID-0/set e+ magenta
+/vis/modeling/trajectories/drawByParticleID-0/set gamma green
+/vis/modeling/trajectories/drawByParticleID-0/set neutron blue
+
+/vis/scene/endOfEventAction accumulate 50
+/vis/viewer/set/autoRefresh true
+/vis/verbose warnings
+
+/run/beamOn 50

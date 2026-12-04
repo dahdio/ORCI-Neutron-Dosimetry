@@ -1,0 +1,55 @@
+# ==============================================================================
+# ORCI Neutron Dosimetry: Native Geant4 11.5.0 OpenGL Time-Window Animation
+# ==============================================================================
+# Demonstrates official Geant4 rich time-sliced trajectories with moving time
+# head and fading tails inside the reconstructed ORCI LINAC concrete bunker.
+# Run via: .\scripts\run_geant4_vis_movie.ps1
+# ==============================================================================
+
+/run/numberOfThreads 1
+/orci/geometry/mode room
+/orci/geometry/concreteHFraction 0.010
+/run/initialize
+
+/orci/source/phaseSpacePrefix output/neutron_spectra/vitalbeam_15MV
+/orci/source/gantryAngleDeg 0.0
+/orci/output/prefix output/logs/vis_time_preview
+
+# Open native Windows OpenGL viewer (Win32)
+/vis/open OGL 1280x800-0+0
+/vis/viewer/set/autoRefresh false
+/vis/verbose errors
+/vis/drawVolume
+
+# Isometric cutaway camera looking into the ORCI vault & L-maze
+/vis/viewer/set/viewpointThetaPhi 62 35 deg
+/vis/viewer/zoom 1.35
+/vis/viewer/set/style surface
+/vis/viewer/set/auxiliaryEdge true
+/vis/viewer/set/background 0.06 0.09 0.16
+
+# Enable Rich Time-Stamped Trajectories colored by Particle ID
+/vis/scene/add/trajectories rich
+/vis/modeling/trajectories/create/drawByParticleID
+/vis/modeling/trajectories/drawByParticleID-0/set neutron cyan
+/vis/modeling/trajectories/drawByParticleID-0/set gamma yellow
+/vis/modeling/trajectories/drawByParticleID-0/set e- blue
+/vis/modeling/trajectories/drawByParticleID-0/default/setDrawStepPts true
+/vis/modeling/trajectories/drawByParticleID-0/default/setStepPtsSize 3
+/vis/modeling/trajectories/drawByParticleID-0/default/setTimeSliceInterval 5 ns
+
+# Official Geant4 Time-Window & Fading Trail Configuration
+/vis/viewer/set/timeWindow/displayLightFront false
+/vis/viewer/set/timeWindow/displayHeadTime true
+/vis/viewer/set/timeWindow/displayHeadTimeScale 1.2
+/vis/viewer/set/timeWindow/fadeFactor 1.0
+
+/vis/scene/endOfEventAction accumulate 25
+/vis/viewer/set/autoRefresh true
+
+# Run 25 representative neutron events for interactive time-window inspection
+/run/beamOn 25
+
+# Time-window sweep examples (run interactively or export frames):
+/vis/viewer/set/timeWindow/startTime 0 ns 150 ns
+/vis/viewer/refresh

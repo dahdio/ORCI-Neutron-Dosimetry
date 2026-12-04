@@ -1,0 +1,43 @@
+{
+  "facility": "Ocean Road Cancer Institute (ORCI), Dar es Salaam, Tanzania",
+  "status": "baseline_estimate_pending_ORCI_TAEC_drawings",
+  "technical_basis": "IAEA Safety Reports Series No. 47 & NCRP Report No. 151 (10-15 MV rated radiotherapy vault)",
+  "vault_interior_m": {
+    "length_x": 7.0,
+    "width_y": 6.2,
+    "height_z": 3.0,
+    "isocenter_height_above_floor_m": 1.295
+  },
+  "barriers_m": {
+    "primary_wall_thickness": 2.2,
+    "secondary_wall_thickness": 1.2,
+    "ceiling_primary_thickness": 1.9,
+    "floor_slab_thickness": 0.8
+  },
+  "concrete": {
+    "type": "Ordinary Portland Concrete (local 1:2:4 baseline)",
+    "density_g_cm3": 2.35,
+    "hydrogen_mass_fraction": 0.010,
+    "thermal_scattering_material": "TS_H_of_Water"
+  },
+  "maze_m": {
+    "type": "single_bend_L_maze",
+    "width": 2.0,
+    "length": 6.0,
+    "inner_maze_wall_thickness": 1.1
+  },
+  "door": {
+    "lead_thickness_cm": 3.0,
+    "borated_polyethylene_thickness_cm": 6.0,
+    "boron_mass_percent": 5.0,
+    "thermal_scattering_material": "TS_H_of_Polyethylene"
+  },
+  "clinical_workload": {
+    "patients_per_day": 75,
+    "weekly_isocenter_dose_gy": 1000.0,
+    "weeks_per_year": 50,
+    "imrt_vmat_modulation_factor": 3.0,
+    "taec_occupational_limit_msv_yr": 20.0,
+    "taec_public_limit_msv_yr": 1.0
+  }
+}

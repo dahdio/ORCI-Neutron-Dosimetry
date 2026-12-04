@@ -1,0 +1,12 @@
+# Stage B: ORCI Bunker Baseline: 15 MV VitalBeam, Gantry 0 deg (beam down), 1.0 wt% Concrete H
+/run/numberOfThreads 4
+/orci/geometry/mode room
+/orci/geometry/concreteHFraction 0.010
+/run/initialize
+
+/orci/source/phaseSpacePrefix output/neutron_spectra/vitalbeam_15MV
+/orci/source/gantryAngleDeg 0.0
+/orci/output/prefix output/dose_maps/orci_room_15MV_g0
+
+/run/printProgress 10000
+/run/beamOn 60000
