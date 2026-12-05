@@ -1,0 +1,61 @@
+# ==============================================================================
+# ORCI Neutron Dosimetry: Interactive 3D Bunker, L-Maze & Patient Phantom GUI
+# Launch via: Launch_ORCI_Bunker_3D_GUI.bat  OR  orci_neutron.exe --gui macros/vis_bunker_gui.mac
+# ==============================================================================
+/run/numberOfThreads 1
+/orci/geometry/mode room
+/orci/geometry/concreteHFraction 0.010
+/orci/geometry/phantomMode anthro
+/run/initialize
+
+/orci/source/phaseSpacePrefix output/neutron_spectra/vitalbeam_15MV
+/orci/source/gantryAngleDeg 0.0
+/orci/output/prefix output/logs/vis_bunker_preview
+
+# Native Win32 OpenGLStoredWin32 viewer (zero 0x500 GL errors!)
+/vis/open OGLSWin32 1100x760-0+0
+/vis/viewer/set/autoRefresh false
+/vis/verbose errors
+
+/vis/drawVolume
+# Hide ceiling slab so you see straight inside the concrete vault, L-maze & patient phantom
+/vis/geometry/set/visibility CeilingSlab 0 false
+
+/vis/viewer/set/viewpointThetaPhi 58 32 deg
+/vis/viewer/zoomTo 1.35
+/vis/viewer/set/style surface
+/vis/viewer/set/background 0.04 0.06 0.10
+
+/vis/scene/add/axes 0 0 0 100 cm
+/vis/scene/add/trajectories smooth
+/vis/modeling/trajectories/create/drawByParticleID
+/vis/modeling/trajectories/drawByParticleID-0/set neutron cyan
+/vis/modeling/trajectories/drawByParticleID-0/set gamma yellow
+/vis/modeling/trajectories/drawByParticleID-0/set proton magenta
+/vis/modeling/trajectories/drawByParticleID-0/set e- red
+
+/vis/scene/endOfEventAction accumulate 100
+/vis/scene/endOfRunAction refresh
+/vis/viewer/set/autoRefresh true
+/vis/verbose warnings
+
+# 1-Click Top Menu Buttons for Interactive Bunker Exploration
+/gui/addMenu bunker ORCI_Bunker
+/gui/addButton bunker "Fire 25 Neutrons (Gantry 0 deg)" "/control/execute macros/gui_bunker_g0.mac"
+/gui/addButton bunker "Fire 25 Neutrons (Gantry 90 deg)" "/control/execute macros/gui_bunker_g90.mac"
+/gui/addButton bunker "Fire 25 Neutrons (Gantry 180 deg)" "/control/execute macros/gui_bunker_g180.mac"
+/gui/addButton bunker "Fire 25 Neutrons (Gantry 270 deg)" "/control/execute macros/gui_bunker_g270.mac"
+/gui/addButton bunker "Fire 60 Neutrons (Dense Maze Burst)" "/control/execute macros/gui_bunker_burst.mac"
+
+/gui/addMenu viewbunker Display
+/gui/addButton viewbunker "Isometric Vault & L-Maze" "/vis/viewer/set/viewpointThetaPhi 58 32 deg"
+/gui/addButton viewbunker "Top Floorplan View" "/vis/viewer/set/viewpointThetaPhi 0.1 0.1 deg"
+/gui/addButton viewbunker "Side Elevation View" "/vis/viewer/set/viewpointThetaPhi 90 0 deg"
+/gui/addButton viewbunker "Solid Walls" "/vis/viewer/set/style surface"
+/gui/addButton viewbunker "Wireframe Walls" "/vis/viewer/set/style wireframe"
+/gui/addButton viewbunker "Zoom In" "/vis/viewer/zoom 1.4"
+/gui/addButton viewbunker "Zoom Out" "/vis/viewer/zoom 0.7"
+
+# Initial live burst of 30 photoneutrons bouncing around the ORCI bunker & L-maze
+/run/beamOn 30
+/vis/viewer/flush

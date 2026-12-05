@@ -1,0 +1,3 @@
+/orci/source/gantryAngleDeg 90.0
+/run/beamOn 25
+/vis/viewer/flush

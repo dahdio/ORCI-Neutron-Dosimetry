@@ -33,13 +33,25 @@ int main(int argc, char** argv) {
     auto* uiManager = G4UImanager::GetUIpointer();
 
     if (argc > 1) {
+        G4String arg1 = argv[1];
+#ifndef ORCI_HEADLESS
+        if ((arg1 == "--gui" || arg1 == "-g") && argc > 2) {
+            // Interactive visualization mode using a custom startup macro (e.g. macros/vis_bunker_gui.mac)
+            auto visManager = std::make_unique<G4VisExecutive>();
+            visManager->Initialize();
+
+            auto ui = std::make_unique<G4UIExecutive>(1, argv);
+            uiManager->ApplyCommand(G4String("/control/execute ") + argv[2]);
+            ui->SessionStart();
+            return 0;
+        }
+#endif
         // Batch mode: execute macro supplied on command line
         G4String command = "/control/execute ";
-        G4String macroFile = argv[1];
-        G4int status = uiManager->ApplyCommand(command + macroFile);
+        G4int status = uiManager->ApplyCommand(command + arg1);
         if (status != 0) {
             G4cerr << "[ORCI] Macro execution failed with status " << status
-                   << " for: " << macroFile << G4endl;
+                   << " for: " << arg1 << G4endl;
             return status;
         }
     } else {

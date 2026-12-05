@@ -16,9 +16,10 @@ echo   [5] Run Batch: Stage B - Anthropomorphic Patient Phantom (25k n)
 echo   [6] Run Batch: Stage B - Dry Concrete 0.5 wt%% H (30k n)
 echo   [7] Run Quick Geometry Overlap Check (~3 sec)
 echo   [8] Launch ORCI Web Dashboard (http://localhost:8000)
+echo   [9] Open Native Geant4 3D Bunker & L-Maze GUI (Live Bouncing Neutrons)
 echo   [0] Exit
 echo.
-set /p CHOICE=Select an option [0-8] and press Enter: 
+set /p CHOICE=Select an option [0-9] and press Enter: 
 
 if "%CHOICE%"=="1" goto RUN_GUI
 if "%CHOICE%"=="2" goto RUN_06MV
@@ -28,6 +29,7 @@ if "%CHOICE%"=="5" goto RUN_ANTHRO
 if "%CHOICE%"=="6" goto RUN_H05
 if "%CHOICE%"=="7" goto RUN_GEOM
 if "%CHOICE%"=="8" goto RUN_WEB
+if "%CHOICE%"=="9" goto RUN_BUNKER_GUI
 if "%CHOICE%"=="0" exit /b 0
 goto MENU
 
@@ -62,6 +64,10 @@ goto DONE
 :RUN_WEB
 start "" http://localhost:8000
 powershell -NoProfile -ExecutionPolicy Bypass -File ".\scripts\run_webapp.ps1"
+goto DONE
+
+:RUN_BUNKER_GUI
+powershell -NoProfile -ExecutionPolicy Bypass -Command ". '.\scripts\setup_env.ps1'; & '.\b\orci_neutron.exe' '--gui' 'macros\vis_bunker_gui.mac'"
 goto DONE
 
 :DONE
