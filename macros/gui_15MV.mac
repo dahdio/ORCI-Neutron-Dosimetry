@@ -1,0 +1,7 @@
+# GUI-Safe Macro (Open inside the Geant4 GUI yellow folder icon - zero PreInit errors!)
+# Fires 100 primary 15.2 MeV electrons to produce visible blue photoneutrons live.
+/gps/particle e-
+/gps/ene/type Gauss
+/gps/ene/mono 15.2 MeV
+/gps/ene/sigma 0.30 MeV
+/run/beamOn 100
