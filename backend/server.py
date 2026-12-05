@@ -53,12 +53,15 @@ COMP_NAMES = {
 }
 
 KNOWN_LABELS = {
-    "orci_room_15MV_g0": "15 MV: Gantry 0° (Baseline, 1.0 wt% H Concrete)",
-    "orci_room_15MV_g90": "15 MV: Gantry 90° (Beam Toward Concrete L-Maze)",
+    "orci_room_15MV_g0": "15 MV: Gantry 0° (Baseline 10×10 cm², 1.0 wt% H Concrete)",
+    "orci_room_15MV_g90": "15 MV: Gantry 90° (Beam Toward Concrete L-Maze, Head at +X)",
     "orci_room_15MV_g180": "15 MV: Gantry 180° (Beam Upward Toward Ceiling)",
-    "orci_room_15MV_g270": "15 MV: Gantry 270° (Beam Toward East Primary Wall)",
+    "orci_room_15MV_g270": "15 MV: Gantry 270° (Beam Toward East Primary Wall, Head at -X)",
+    "orci_room_15MV_fs00": "15 MV: Field Size 0×0 cm² (Closed Jaws / IMRT Leakage Worst Case)",
+    "orci_room_15MV_fs05": "15 MV: Field Size 5×5 cm² (Small Stereotactic / Boost Field)",
+    "orci_room_15MV_fs20": "15 MV: Field Size 20×20 cm² (Large Pelvic Clinical Field)",
     "orci_room_15MV_H2pct": "15 MV: Concrete Hydrogen Sensitivity (2.0 wt% H)",
-    "orci_room_10MV_g0": "10 MV: Gantry 0° (Intermediate Photon Energy)",
+    "orci_room_10MV_g0": "10 MV: Gantry 0° (Intermediate Photon Energy, High-Stats Source)",
     "orci_room_15MV_anthro": "15 MV: Patient-Present Anthropomorphic Phantom (Gantry 0°)",
     "orci_room_15MV_room_only": "15 MV: Room-Only Mode, No Patient Phantom (Gantry 0°)",
 }
@@ -317,7 +320,17 @@ def _execute_geant4_job(req: RunRequest, scenario_id: str) -> None:
             f"/run/beamOn {req.n_particles}\n"
         )
     else:
-        phsp_prefix = "output/neutron_spectra/vitalbeam_15MV" if req.energy_mv >= 15 else "output/neutron_spectra/vitalbeam_10MV"
+        if req.energy_mv >= 15:
+            if req.field_size_cm <= 1.0 and (STAGE_A_DIR / "vitalbeam_15MV_fs00_summary.json").exists():
+                phsp_prefix = "output/neutron_spectra/vitalbeam_15MV_fs00"
+            elif req.field_size_cm <= 7.5 and (STAGE_A_DIR / "vitalbeam_15MV_fs05_summary.json").exists():
+                phsp_prefix = "output/neutron_spectra/vitalbeam_15MV_fs05"
+            elif req.field_size_cm >= 15.0 and (STAGE_A_DIR / "vitalbeam_15MV_fs20_summary.json").exists():
+                phsp_prefix = "output/neutron_spectra/vitalbeam_15MV_fs20"
+            else:
+                phsp_prefix = "output/neutron_spectra/vitalbeam_15MV"
+        else:
+            phsp_prefix = "output/neutron_spectra/vitalbeam_10MV"
         macro_text = (
             f"/run/numberOfThreads 4\n"
             f"/orci/geometry/mode room\n"
@@ -378,7 +391,7 @@ def _execute_geant4_job(req: RunRequest, scenario_id: str) -> None:
 def read_json_safe(path: Path) -> Dict[str, Any]:
     if not path.exists():
         return {}
-    return json.loads(path.read_text(encoding="utf-8"))
+    return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
 def compute_icru95_from_spectrum(bins: List[Dict[str, Any]], phi_dlnE: List[float]) -> float:
@@ -980,7 +993,7 @@ def get_stage_a(dataset_id: str) -> Dict[str, Any]:
 
 
 @app.get("/api/stageB/{scenario_id}")
-def get_stage_b(scenario_id: str) -> Dict[str, Any]:
+def get_stage_b(scenario_id: str, lite: bool = False) -> Dict[str, Any]:
     pos_path = STAGE_B_DIR / f"{scenario_id}_positions.csv"
     if not pos_path.exists():
         raise HTTPException(status_code=404, detail=f"Scenario not found: {scenario_id}")
@@ -988,13 +1001,22 @@ def get_stage_b(scenario_id: str) -> Dict[str, Any]:
     meta = read_json_safe(STAGE_B_DIR / f"{scenario_id}_room_meta.json")
     spectra = parse_spectra(STAGE_B_DIR / f"{scenario_id}_spectra.csv")
     positions = parse_positions(pos_path, spectra, meta)
-    map2d = parse_map2d(STAGE_B_DIR / f"{scenario_id}_2d_map.csv")
-    trajectories = parse_trajectories(STAGE_B_DIR / f"{scenario_id}_trajectories.csv")
+    map2d = {} if lite else parse_map2d(STAGE_B_DIR / f"{scenario_id}_2d_map.csv")
+    trajectories = [] if lite else parse_trajectories(STAGE_B_DIR / f"{scenario_id}_trajectories.csv")
     organ_doses = parse_organ_doses(STAGE_B_DIR / f"{scenario_id}_organ_doses.csv")
-    vol3d = read_json_safe(STAGE_B_DIR / f"{scenario_id}_3d_volume.json")
+    vol3d = {} if lite else read_json_safe(STAGE_B_DIR / f"{scenario_id}_3d_volume.json")
 
     pos_map = {p["pos_id"]: p for p in positions}
-    stage_a_id = "vitalbeam_10MV" if "10MV" in scenario_id else "vitalbeam_15MV"
+    if "10MV" in scenario_id:
+        stage_a_id = "vitalbeam_10MV"
+    elif "fs00" in scenario_id:
+        stage_a_id = "vitalbeam_15MV_fs00"
+    elif "fs05" in scenario_id:
+        stage_a_id = "vitalbeam_15MV_fs05"
+    elif "fs20" in scenario_id:
+        stage_a_id = "vitalbeam_15MV_fs20"
+    else:
+        stage_a_id = "vitalbeam_15MV"
     s_a = read_json_safe(STAGE_A_DIR / f"{stage_a_id}_summary.json")
     Qn = s_a.get("normalized_Qn_n_per_Gy", 0.0)
 

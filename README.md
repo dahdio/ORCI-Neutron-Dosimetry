@@ -130,8 +130,21 @@ npm install
 npm run build
 Pop-Location
 
-# 4. Launch the ORCI Neutron Dosimetry Web Laboratory (http://127.0.0.1:8000)
-.\scripts\run_webapp.ps1
+# 4. Launch the ORCI Neutron Dosimetry Web Laboratory (Two Localhost Options)
+
+# Option A: Production All-in-One Server (http://localhost:8000)
+.\scripts\run_webapp.ps1 -OpenBrowser
+# (Or run directly without the helper script:)
+# .\.venv\Scripts\python.exe -m uvicorn backend.server:app --host 127.0.0.1 --port 8000
+# Then open http://localhost:8000 in your browser.
+
+# Option B: Web App Dev Localhost (Vite http://localhost:5173 + FastAPI http://localhost:8000)
+# Terminal 1 (Backend API):
+.\.venv\Scripts\python.exe -m uvicorn backend.server:app --host 127.0.0.1 --port 8000 --reload
+# Terminal 2 (React + Three.js Localhost Dev Server with automatic /api proxy):
+Push-Location frontend
+npm run dev
+# Then open http://localhost:5173 in your browser.
 ```
 
 ## Directory Structure

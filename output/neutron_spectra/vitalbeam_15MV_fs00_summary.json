@@ -1,0 +1,27 @@
+{
+    "n_primary_electrons":  100000,
+    "field_size_cm":  0.00,
+    "photo_nuclear_bias_factor":  150,
+    "photoneutrons_born_raw":  1915,
+    "photoneutrons_born_weighted":  40.76513,
+    "neutrons_captured_head_weighted":  0,
+    "head_capture_fraction":  0,
+    "source_strength_Qn_n_per_e":  0.0004076513,
+    "neutrons_leaked_raw":  1813,
+    "neutrons_leaked_weighted":  38.00859,
+    "leakage_fraction":  0.93238,
+    "iso_voxel_mass_kg":  0.032,
+    "iso_photon_dose_Gy_per_e":  1.437455E-15,
+    "normalized_Qn_n_per_Gy":  283592390718.31818,
+    "component_yields_weighted":  {
+                                      "Target_W":  2.968462,
+                                      "Target_Cu":  0.3212911,
+                                      "PrimaryCollimator_W":  24.0821,
+                                      "FlatteningFilter_Cu":  1.412428,
+                                      "SecondaryJaws_W":  11.46558,
+                                      "HeadShielding_Pb":  0.5152656,
+                                      "Other":  0
+                                  },
+    "raw_closed_jaw_iso_dose_Gy_per_e":  0,
+    "normalization_basis":  "Per Gy delivered under reference 10x10 cm^2 open-beam calibration (100 MU, NCRP-151 convention)"
+}

@@ -38,11 +38,13 @@ if ($RebuildFrontend -or -not (Test-Path $FrontendDist)) {
     }
 }
 
-$Url = "http://127.0.0.1:$Port"
+$Url = "http://localhost:$Port"
+$UrlIp = "http://127.0.0.1:$Port"
 Write-Host ""
 Write-Host "=================================================================" -ForegroundColor Cyan
 Write-Host "  ORCI Neutron Dosimetry Simulation Laboratory (Geant4 11.5.0)  " -ForegroundColor White
-Write-Host "  URL: $Url" -ForegroundColor Green
+Write-Host "  Localhost URL : $Url" -ForegroundColor Green
+Write-Host "  Loopback URL  : $UrlIp" -ForegroundColor Green
 Write-Host "  Press Ctrl+C to stop the server." -ForegroundColor Gray
 Write-Host "=================================================================" -ForegroundColor Cyan
 Write-Host ""

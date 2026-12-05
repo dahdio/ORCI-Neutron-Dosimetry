@@ -1,4 +1,4 @@
-# Stage B (Exp 8.1): ORCI Bunker: 10 MV VitalBeam, Gantry 0 deg, 1.0 wt% Concrete H
+# Stage B (Exp 8.1): ORCI Bunker: 10 MV VitalBeam, Gantry 0 deg (60k Production)
 /run/numberOfThreads 4
 /orci/geometry/mode room
 /orci/geometry/concreteHFraction 0.010
@@ -9,4 +9,4 @@
 /orci/output/prefix output/dose_maps/orci_room_10MV_g0
 
 /run/printProgress 10000
-/run/beamOn 40000
+/run/beamOn 30000

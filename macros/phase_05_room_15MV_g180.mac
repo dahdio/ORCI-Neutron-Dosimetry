@@ -1,4 +1,4 @@
-# Stage B (Exp 8.3): ORCI Bunker: 15 MV VitalBeam, Gantry 180 deg (beam upward)
+# Stage B (Exp 8.3): ORCI Bunker: 15 MV VitalBeam, Gantry 180 deg (60k Production)
 /run/numberOfThreads 4
 /orci/geometry/mode room
 /orci/geometry/concreteHFraction 0.010
@@ -8,5 +8,5 @@
 /orci/source/gantryAngleDeg 180.0
 /orci/output/prefix output/dose_maps/orci_room_15MV_g180
 
-/run/printProgress 10000
-/run/beamOn 40000
+/run/printProgress 15000
+/run/beamOn 60000

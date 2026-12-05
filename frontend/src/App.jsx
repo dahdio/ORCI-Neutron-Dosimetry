@@ -16,6 +16,7 @@ import LinacBunker3D from "./components/LinacBunker3D";
 import { VIZ_MODES } from "./components/bunkerVizModes";
 import DoseHeatmap2D from "./components/DoseHeatmap2D";
 import DoseByPositionChart from "./components/DoseByPositionChart";
+import DoseVsDistanceChart from "./components/DoseVsDistanceChart";
 import {
   FacilityGeometryPage,
   LinacSourcePage,
@@ -52,6 +53,7 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [activePage, setActivePage] = useState("overview");
   const [overview3dMode, setOverview3dMode] = useState("fog");
+  const [overviewChartTab, setOverviewChartTab] = useState("distance");
   const [health, setHealth] = useState(null);
   const [provenance, setProvenance] = useState(null);
   const [measurements, setMeasurements] = useState({ points: [] });
@@ -62,6 +64,7 @@ export default function App() {
   const [stageA10, setStageA10] = useState(null);
   const [stageA06, setStageA06] = useState(null);
   const [gantryMaps, setGantryMaps] = useState({});
+  const [fieldSizeData, setFieldSizeData] = useState({ stageA: {}, stageB: {} });
   const [concreteH2Data, setConcreteH2Data] = useState(null);
   const [energy10Data, setEnergy10Data] = useState(null);
   const [anthroData, setAnthroData] = useState(null);
@@ -112,7 +115,40 @@ export default function App() {
       .catch(() => setLoading(false));
   }, [scenarioId]);
 
-  // Lazy-load 4 gantry, sensitivity, and Patient-Present vs Room-Only datasets
+  // Eagerly prefetch 4-gantry & field-size comparison datasets so Section 08 never displays empty/zero rows
+  useEffect(() => {
+    const gantryIds = ["orci_room_15MV_g0", "orci_room_15MV_g90", "orci_room_15MV_g180", "orci_room_15MV_g270"];
+    gantryIds.forEach((id) => {
+      fetch(`${API}/api/stageB/${id}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d) setGantryMaps((prev) => ({ ...prev, [id]: d }));
+        })
+        .catch(() => {});
+    });
+
+    const fsStageAIds = ["vitalbeam_15MV_fs00", "vitalbeam_15MV_fs05", "vitalbeam_15MV_fs20"];
+    fsStageAIds.forEach((id) => {
+      fetch(`${API}/api/stageA/${id}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d) setFieldSizeData((prev) => ({ ...prev, stageA: { ...prev.stageA, [id]: d } }));
+        })
+        .catch(() => {});
+    });
+
+    const fsStageBIds = ["orci_room_15MV_fs00", "orci_room_15MV_fs05", "orci_room_15MV_fs20"];
+    fsStageBIds.forEach((id) => {
+      fetch(`${API}/api/stageB/${id}?lite=1`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d) setFieldSizeData((prev) => ({ ...prev, stageB: { ...prev.stageB, [id]: d } }));
+        })
+        .catch(() => {});
+    });
+  }, []);
+
+  // Lazy-load sensitivity & Patient-Present vs Room-Only datasets
   useEffect(() => {
     if (activePage !== "parametric" && activePage !== "dosimetry") return;
     if (!anthroData) {
@@ -128,25 +164,14 @@ export default function App() {
         .catch(() => {});
     }
     if (activePage !== "parametric") return;
-    const ids = ["orci_room_15MV_g0", "orci_room_15MV_g90", "orci_room_15MV_g180", "orci_room_15MV_g270"];
-    ids.forEach((id) => {
-      if (!gantryMaps[id]) {
-        fetch(`${API}/api/stageB/${id}`)
-          .then((r) => (r.ok ? r.json() : null))
-          .then((d) => {
-            if (d) setGantryMaps((prev) => ({ ...prev, [id]: d }));
-          })
-          .catch(() => {});
-      }
-    });
     if (!concreteH2Data) {
-      fetch(`${API}/api/stageB/orci_room_15MV_H2pct`)
+      fetch(`${API}/api/stageB/orci_room_15MV_H2pct?lite=1`)
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => { if (d) setConcreteH2Data(d); })
         .catch(() => {});
     }
     if (!energy10Data) {
-      fetch(`${API}/api/stageB/orci_room_10MV_g0`)
+      fetch(`${API}/api/stageB/orci_room_10MV_g0?lite=1`)
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => { if (d) setEnergy10Data(d); })
         .catch(() => {});
@@ -524,13 +549,37 @@ export default function App() {
                         </div>
                       </section>
 
-                      {/* Spatial Dose Profile Mini Chart */}
+                      {/* Dedicated Dose versus Distance from Isocentre + P01-P11 Profile Toggle */}
                       <section className="glass-panel p-4 flex-1 flex flex-col">
-                        <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-400 mb-2">
-                          Spatial Dose Profile (P01 to P11)
+                        <div className="flex items-center justify-between gap-2 mb-2">
+                          <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-400">
+                            {overviewChartTab === "distance" ? "Dose vs Distance [m]" : "Position Index (P01 to P11)"}
+                          </div>
+                          <div className="flex gap-1 bg-black/55 border border-white/14 p-0.5 rounded-lg text-[10px]">
+                            <button
+                              onClick={() => setOverviewChartTab("distance")}
+                              className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer ${
+                                overviewChartTab === "distance" ? "bg-[#075C3B] text-white" : "text-zinc-400 hover:text-white"
+                              }`}
+                            >
+                              Distance [m]
+                            </button>
+                            <button
+                              onClick={() => setOverviewChartTab("positions")}
+                              className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer ${
+                                overviewChartTab === "positions" ? "bg-[#075C3B] text-white" : "text-zinc-400 hover:text-white"
+                              }`}
+                            >
+                              P01-P11
+                            </button>
+                          </div>
                         </div>
-                        <div className="flex-1 min-h-[180px]">
-                          <DoseByPositionChart positions={positions} />
+                        <div className="flex-1 min-h-[195px]">
+                          {overviewChartTab === "distance" ? (
+                            <DoseVsDistanceChart positions={positions} compact={true} />
+                          ) : (
+                            <DoseByPositionChart positions={positions} />
+                          )}
                         </div>
                       </section>
                     </div>
@@ -622,6 +671,7 @@ export default function App() {
                 <ParametricStudiesPage
                   stageB={stageB}
                   gantryMaps={gantryMaps}
+                  fieldSizeData={fieldSizeData}
                   stageA15={stageA15}
                   stageA10={stageA10}
                   stageA06={stageA06}

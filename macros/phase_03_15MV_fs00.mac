@@ -1,0 +1,22 @@
+# ORCI Varian VitalBeam 15 MV: Closed Jaws (0x0 cm^2 IMRT Leakage Worst Case)
+/run/numberOfThreads 4
+/orci/geometry/mode head
+/orci/geometry/fieldSizeCm 0.0
+/orci/physics/photoNuclearBias 150.0
+/run/initialize
+
+/gps/particle e-
+/gps/pos/type Beam
+/gps/pos/shape Circle
+/gps/pos/centre 0. 0. 102. cm
+/gps/pos/sigma_r 1.2 mm
+/gps/direction 0. 0. -1.
+/gps/ene/type Gauss
+/gps/ene/mono 15.2 MeV
+/gps/ene/sigma 0.30 MeV
+
+/orci/output/format csv
+/orci/output/prefix output/neutron_spectra/vitalbeam_15MV_fs00
+
+/run/printProgress 25000
+/run/beamOn 100000

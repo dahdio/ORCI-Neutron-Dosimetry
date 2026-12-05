@@ -364,40 +364,66 @@ export default function LinacBunker3D({
     controls.maxDistance = 24.0;
     controlsRef.current = controls;
 
-    // Studio & clinical lighting
-    scene.add(new THREE.HemisphereLight("#e2e8f0", "#334155", 0.95));
-    const keyLight = new THREE.DirectionalLight("#ffffff", 1.35);
-    keyLight.position.set(6, 11, 7);
+    // Studio & architectural CAD lighting (clean bright bunker walls inside dark glassmorphism stage)
+    scene.add(new THREE.HemisphereLight("#f8fafc", "#475569", 1.15));
+    const keyLight = new THREE.DirectionalLight("#ffffff", 1.38);
+    keyLight.position.set(6.5, 12.0, 7.5);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(2048, 2048);
-    keyLight.shadow.bias = -0.0008;
-    keyLight.shadow.normalBias = 0.035;
+    keyLight.shadow.bias = -0.0006;
+    keyLight.shadow.normalBias = 0.03;
     keyLight.shadow.camera.left = -10;
     keyLight.shadow.camera.right = 10;
     keyLight.shadow.camera.top = 10;
     keyLight.shadow.camera.bottom = -10;
     scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight("#93c5fd", 0.5);
-    fillLight.position.set(-9, 5, -6);
+    const fillLight = new THREE.DirectionalLight("#cbd5e1", 0.55);
+    fillLight.position.set(-9, 6, -6);
     scene.add(fillLight);
 
     const concreteTex = makeConcreteTexture();
-    const concreteMat = new THREE.MeshStandardMaterial({
+    const archWallMat = new THREE.MeshStandardMaterial({
+      color: "#eef2f6",
       map: concreteTex,
-      roughness: 0.88,
-      metalness: 0.05,
+      roughness: 0.78,
+      metalness: 0.04,
+    });
+    const wainscotMat = new THREE.MeshStandardMaterial({
+      color: "#cbd5e1",
+      roughness: 0.55,
+      metalness: 0.22,
+    });
+    const shelfMat = new THREE.MeshStandardMaterial({
+      color: "#dde3ea",
+      roughness: 0.65,
+      metalness: 0.08,
+    });
+    const metalTrimMat = new THREE.MeshStandardMaterial({
+      color: "#64748b",
+      roughness: 0.35,
+      metalness: 0.68,
     });
     const cutawayMat = new THREE.MeshStandardMaterial({
-      color: "#94a3b8",
-      roughness: 0.85,
-      metalness: 0.08,
+      color: "#cbd5e1",
+      roughness: 0.80,
+      metalness: 0.05,
       transparent: true,
-      opacity: 0.52,
+      opacity: 0.36,
+    });
+    const edgeLineMat = new THREE.LineBasicMaterial({
+      color: "#334155",
+      transparent: true,
+      opacity: 0.48,
     });
 
+    const attachEdges = (mesh, thresholdDeg = 24) => {
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, thresholdDeg), edgeLineMat);
+      mesh.add(edges);
+    };
+
     // Helper: add box in exact Geant4 cm coordinates [xMin, xMax, yMin, yMax, zMin, zMax]
-    const addG4Box = (x0, x1, y0, y1, z0, z1, mat, castShadow = true) => {
+    const addG4Box = (x0, x1, y0, y1, z0, z1, mat, castShadow = true, withEdges = true) => {
       const sx = (x1 - x0) / 100;
       const sy = (z1 - z0) / 100;
       const sz = (y1 - y0) / 100;
@@ -406,71 +432,261 @@ export default function LinacBunker3D({
       mesh.position.copy(center);
       mesh.castShadow = castShadow;
       mesh.receiveShadow = true;
+      if (withEdges) attachEdges(mesh);
+      scene.add(mesh);
+      return mesh;
+    };
+
+    // Helper: extrude a 2D Geant4 (x_cm, y_cm) floorplan polygon vertically from z0 to z1 (cm)
+    const addG4Extrude = (ptsCm, z0, z1, mat, castShadow = true) => {
+      const shape = new THREE.Shape();
+      ptsCm.forEach(([x, y], i) => {
+        // Shape (sx, sy) rotated -PI/2 around X maps (sx, sy, sz) -> (sx, sz, -sy),
+        // matching g4To3(x, y, z) = (x/100, z/100, -y/100) verbatim!
+        if (i === 0) shape.moveTo(x / 100, y / 100);
+        else shape.lineTo(x / 100, y / 100);
+      });
+      shape.closePath();
+      const depthM = (z1 - z0) / 100;
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: depthM, bevelEnabled: false });
+      geo.rotateX(-Math.PI / 2);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.y = z0 / 100;
+      mesh.castShadow = castShadow;
+      mesh.receiveShadow = true;
+      attachEdges(mesh, 22);
       scene.add(mesh);
       return mesh;
     };
 
     // -------------------------------------------------------------------------
-    // ORCI CONCRETE BUNKER & L-MAZE (Exact TreatmentRoomConstruction.cc coords)
+    // ARCHITECTURAL ORCI BUNKER: CHAMFERED L-MAZE, STEPPED ALCOVES & CAD DETAIL
+    // Anchored at exact Geant4 origin (0, 0, 0) for 100% physics overlay alignment
     // -------------------------------------------------------------------------
-    const floorMat = new THREE.MeshStandardMaterial({ color: "#cbd5e1", roughness: 0.72, metalness: 0.08 });
-    addG4Box(-780, 570, -430, 430, -145, -129.5, floorMat, false);
+    const floorMat = new THREE.MeshStandardMaterial({ color: "#e2e8f0", roughness: 0.72, metalness: 0.06 });
+    addG4Box(-780, 560, -425, 435, -145, -129.5, floorMat, false, true);
 
     // Subtle clinical floor grid
     const grid = new THREE.GridHelper(14, 28, "#64748b", "#94a3b8");
     grid.position.set(-1.0, -1.292, 0);
-    grid.material.opacity = 0.22;
+    grid.material.opacity = 0.20;
     grid.material.transparent = true;
     scene.add(grid);
 
-    // Full-height back walls (North, East primary, Outer Maze West, Inner Maze baffle)
-    // Cutaway height at z = +165 cm so interior stays unobstructed from isometric view
-    addG4Box(350, 520, -410, 410, -129.5, 165, concreteMat);       // East Primary Wall
-    addG4Box(-760, -660, -410, 410, -129.5, 165, concreteMat);     // West Outer Maze Wall
-    addG4Box(-660, 350, 310, 410, -129.5, 165, concreteMat);       // North Back Wall
-    addG4Box(-460, -350, -310, 110, -129.5, 165, concreteMat);     // Inner Maze Wall (1.1 m)
-    // Front South Vault Wall cut low (architectural cutaway like Images 2, 3, 5)
-    addG4Box(-460, 350, -410, -310, -129.5, -55, cutawayMat, false);
-
-    // Shielded Maze Entrance Door: 6 cm Borated PE (5% B) + 3 cm Lead (Pb)
-    const bpeMat = new THREE.MeshStandardMaterial({ color: "#0d9488", roughness: 0.45, metalness: 0.1 });
-    const pbMat = new THREE.MeshStandardMaterial({ color: "#334155", roughness: 0.4, metalness: 0.65 });
-    addG4Box(-660, -460, -316, -310, -129.5, 130, bpeMat);
-    addG4Box(-660, -460, -319, -316, -129.5, 130, pbMat);
-
-    // -------------------------------------------------------------------------
-    // SCULPTED 3D VARIAN VITALBEAM LINAC (Images 1, 2, 5, 7, 8)
-    // -------------------------------------------------------------------------
-    const linacWhite = new THREE.MeshStandardMaterial({ color: "#f8fafc", roughness: 0.28, metalness: 0.12 });
-    const linacSlate = new THREE.MeshStandardMaterial({ color: "#334155", roughness: 0.38, metalness: 0.45 });
-    const linacAccent = new THREE.MeshStandardMaterial({ color: "#0284c7", roughness: 0.25, metalness: 0.35 });
-    const linacDark = new THREE.MeshStandardMaterial({ color: "#1e293b", roughness: 0.5, metalness: 0.3 });
-
-    // 1) Recessed Floor Turntable Ring + Pedestal Drive Stand (North of isocentre, y_g4 = +165 cm -> tz = -1.65)
-    const turntable = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.18, 1.18, 0.03, 48),
-      new THREE.MeshStandardMaterial({ color: "#94a3b8", roughness: 0.35, metalness: 0.6 })
+    // 1) 45-degree Chamfered Inner Maze Baffle Wall (x in [-460, -350], y in [-310, +110])
+    addG4Extrude(
+      [
+        [-460, -310],
+        [-350, -310],
+        [-350, 72],
+        [-388, 110],
+        [-425, 110],
+        [-460, 75],
+      ],
+      -129.5,
+      165,
+      archWallMat
     );
-    turntable.position.set(0, -1.28, 0.45);
+    // Protective stainless/concrete lower wainscot trim along the inner maze baffle
+    addG4Extrude(
+      [
+        [-463, -312],
+        [-347, -312],
+        [-347, 73],
+        [-387, 113],
+        [-426, 113],
+        [-463, 76],
+      ],
+      -129.5,
+      -52,
+      wainscotMat,
+      false
+    );
+
+    // 2) West Outer Maze Wall with 45-degree chamfered outer north-west corner + lower bumper strip
+    addG4Extrude(
+      [
+        [-760, -410],
+        [-660, -410],
+        [-660, 310],
+        [-660, 410],
+        [-720, 410],
+        [-760, 370],
+      ],
+      -129.5,
+      165,
+      archWallMat
+    );
+    addG4Box(-660, -656, -305, 305, -129.5, -55, wainscotMat, false, false);
+
+    // 3) Stepped North Back Wall with Two Recessed Clinical Alcoves (matching architectural drawing)
+    // Solid stepped outer concrete back shell
+    addG4Extrude(
+      [
+        [-660, 310],
+        [-270, 310],
+        [-270, 355],
+        [-75, 355],
+        [-75, 310],
+        [95, 310],
+        [95, 355],
+        [310, 355],
+        [310, 310],
+        [350, 310],
+        [350, 425],
+        [105, 425],
+        [105, 455],
+        [-90, 455],
+        [-90, 425],
+        [-660, 410],
+      ],
+      -129.5,
+      165,
+      archWallMat
+    );
+
+    // East Primary Concrete Wall (with stepped outer corner profile)
+    addG4Extrude(
+      [
+        [350, -410],
+        [520, -410],
+        [520, 385],
+        [480, 425],
+        [350, 425],
+      ],
+      -129.5,
+      165,
+      archWallMat
+    );
+
+    // Front South Architectural Cutaway Curb (low profile so room interior stays completely clear)
+    addG4Box(-460, 350, -410, -310, -129.5, -95, cutawayMat, false, true);
+
+    // 4) Recessed Alcove 1 (North-West Vault: Clinical Shelving + Lower Cabinetry + Workstation)
+    for (let s = 0; s < 5; s++) {
+      const zShelf = -25 + s * 36;
+      addG4Box(-268, -77, 315, 353, zShelf, zShelf + 3, shelfMat, false, true);
+    }
+    // Lower built-in cabinets & countertop
+    addG4Box(-268, -77, 312, 354, -129, -45, archWallMat, false, true);
+    addG4Box(-268, -77, 310, 354, -45, -41, wainscotMat, false, true);
+    // Vertical shelf dividers
+    for (const xDiv of [-220, -172, -124]) {
+      addG4Box(xDiv, xDiv + 3, 315, 353, -41, 125, shelfMat, false, false);
+    }
+
+    // 5) Recessed Alcove 2 (North-East Vault: Immobilization Mask & Phantom Cubby Grid)
+    addG4Box(97, 308, 312, 354, -129, -50, archWallMat, false, true);
+    addG4Box(97, 308, 310, 354, -50, -46, wainscotMat, false, true);
+    for (let s = 0; s < 4; s++) {
+      const zShelf = -14 + s * 36;
+      addG4Box(97, 308, 316, 353, zShelf, zShelf + 3, shelfMat, false, true);
+    }
+    for (const xDiv of [138, 179, 220, 262]) {
+      addG4Box(xDiv, xDiv + 3, 316, 353, -46, 105, shelfMat, false, false);
+    }
+
+    // 6) Shielded Maze Entrance Door (6 cm Borated PE + 3 cm Pb) + Vertical Slatted Security Gate
+    const bpeMat = new THREE.MeshStandardMaterial({ color: "#0d9488", roughness: 0.45, metalness: 0.12 });
+    const pbMat = new THREE.MeshStandardMaterial({ color: "#334155", roughness: 0.38, metalness: 0.65 });
+    addG4Box(-660, -460, -316, -310, -129.5, 130, bpeMat, true, true);
+    addG4Box(-660, -460, -319, -316, -129.5, 130, pbMat, true, false);
+    // Architectural vertical slatted gate rails along inner entrance doorway (matching image 2 gate)
+    addG4Box(-660, -460, -309, -305, 126, 134, metalTrimMat, false, true);
+    addG4Box(-660, -460, -309, -305, -129, -122, metalTrimMat, false, false);
+    for (let gx = -650; gx <= -470; gx += 16) {
+      addG4Box(gx, gx + 3, -308, -305, -122, 126, metalTrimMat, false, false);
+    }
+
+    // 7) Clinical Room Fixtures (Visual-Only Architectural Realism: Lasers, Wall Monitor, Mobile Cart)
+    const monitorScreenMat = new THREE.MeshStandardMaterial({
+      color: "#0f172a",
+      emissive: "#0ea5e9",
+      emissiveIntensity: 0.35,
+      roughness: 0.25,
+    });
+    // Wall-mounted status display on East face of inner maze baffle
+    addG4Box(-349, -344, -85, 5, 18, 72, metalTrimMat, false, true);
+    addG4Box(-344, -343, -81, 1, 22, 68, monitorScreenMat, false, false);
+
+    // 4 Wall-mounted Patient-Alignment Laser Projectors (matching image 2 wall pods)
+    for (const [lx, ly, lz] of [[-344, -150, 95], [-654, 15, 95], [344, 0, 95], [0, 305, 105]]) {
+      addG4Box(lx - 8, lx + 8, ly - 8, ly + 8, lz - 6, lz + 6, archWallMat, false, true);
+    }
+
+    // Mobile Stainless Radiotherapy Physics / Accessory Cart (front-left vault corner, clear of P01-P11)
+    addG4Box(-310, -255, -265, -215, -118, -114, metalTrimMat, true, true);
+    addG4Box(-310, -255, -265, -215, -86, -82, metalTrimMat, true, true);
+    addG4Box(-310, -255, -265, -215, -54, -50, metalTrimMat, true, true);
+    for (const [cx, cy] of [[-308, -263], [-257, -263], [-308, -217], [-257, -217]]) {
+      addG4Box(cx - 1.5, cx + 1.5, cy - 1.5, cy + 1.5, -129, -46, metalTrimMat, false, false);
+    }
+
+    // -------------------------------------------------------------------------
+    // SCULPTED CURVED-BODY CLINICAL LINAC (Matching Architectural Image 2)
+    // -------------------------------------------------------------------------
+    const linacWhite = new THREE.MeshStandardMaterial({ color: "#f8fafc", roughness: 0.26, metalness: 0.14 });
+    const linacSlate = new THREE.MeshStandardMaterial({ color: "#334155", roughness: 0.36, metalness: 0.45 });
+    const linacAccent = new THREE.MeshStandardMaterial({ color: "#075C3B", roughness: 0.25, metalness: 0.30 });
+    const linacDark = new THREE.MeshStandardMaterial({ color: "#1e293b", roughness: 0.48, metalness: 0.32 });
+
+    // 1) Recessed Floor Turntable Ring + Square Clinical Floor Pit Grid (matching image 2!)
+    const pitFrame = new THREE.Mesh(
+      new THREE.BoxGeometry(2.35, 0.015, 2.35),
+      new THREE.MeshStandardMaterial({ color: "#cbd5e1", roughness: 0.45, metalness: 0.35 })
+    );
+    pitFrame.position.set(0, -1.288, 0.35);
+    pitFrame.receiveShadow = true;
+    attachEdges(pitFrame);
+    scene.add(pitFrame);
+
+    const pitGrid = new THREE.GridHelper(2.3, 4, "#475569", "#64748b");
+    pitGrid.position.set(0, -1.278, 0.35);
+    pitGrid.material.opacity = 0.52;
+    pitGrid.material.transparent = true;
+    scene.add(pitGrid);
+
+    const turntable = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.06, 1.06, 0.028, 48),
+      new THREE.MeshStandardMaterial({ color: "#94a3b8", roughness: 0.35, metalness: 0.55 })
+    );
+    turntable.position.set(0, -1.276, 0.38);
     turntable.receiveShadow = true;
     scene.add(turntable);
 
+    // Sleek Curved-Body Pedestal Drive Stand (smooth contoured dorsal profile like Image 2)
     const standGroup = new THREE.Group();
-    const standBase = new THREE.Mesh(new THREE.BoxGeometry(1.25, 2.35, 0.88), linacWhite);
-    standBase.position.set(0, -0.12, -1.92);
-    standBase.castShadow = true;
-    standGroup.add(standBase);
+    const standProfile = new THREE.Shape();
+    standProfile.moveTo(-0.62, -1.29);
+    standProfile.lineTo(0.62, -1.29);
+    standProfile.lineTo(0.62, 0.72);
+    standProfile.quadraticCurveTo(0.62, 1.24, 0.22, 1.32);
+    standProfile.lineTo(-0.22, 1.32);
+    standProfile.quadraticCurveTo(-0.62, 1.24, -0.62, 0.72);
+    standProfile.closePath();
 
-    const standSideL = new THREE.Mesh(new THREE.BoxGeometry(0.10, 2.25, 0.80), linacSlate);
-    standSideL.position.set(-0.68, -0.14, -1.92);
-    standGroup.add(standSideL);
-    const standSideR = standSideL.clone();
-    standSideR.position.x = 0.68;
-    standGroup.add(standSideR);
+    const standGeo = new THREE.ExtrudeGeometry(standProfile, {
+      depth: 1.02,
+      bevelEnabled: true,
+      bevelThickness: 0.05,
+      bevelSize: 0.04,
+      bevelSegments: 4,
+    });
+    const standBody = new THREE.Mesh(standGeo, linacWhite);
+    standBody.position.set(0, 0, -2.52);
+    standBody.castShadow = true;
+    standBody.receiveShadow = true;
+    attachEdges(standBody, 28);
+    standGroup.add(standBody);
 
-    const standDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.68, 0.45, 36), linacSlate);
+    // Subtle contoured architectural panel seam collar mid-body
+    const standCollar = new THREE.Mesh(new THREE.BoxGeometry(1.28, 2.38, 0.06), linacSlate);
+    standCollar.position.set(0, -0.05, -2.02);
+    standGroup.add(standCollar);
+
+    const standDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.66, 0.48, 36), linacSlate);
     standDrum.rotation.x = Math.PI / 2;
-    standDrum.position.set(0, 0.0, -1.45);
+    standDrum.position.set(0, 0.02, -1.42);
     standGroup.add(standDrum);
     scene.add(standGroup);
 
@@ -480,30 +696,49 @@ export default function LinacBunker3D({
     gantryPivotRef.current = gantryPivot;
     scene.add(gantryPivot);
 
-    // Back counterweight / gantry body connected to stand drum
-    const gantryBack = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.85, 0.56), linacWhite);
-    gantryBack.position.set(0, 0.12, -1.16);
+    // Contoured gantry rear housing connected to stand drum
+    const gantryBack = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.82, 0.58), linacWhite);
+    gantryBack.position.set(0, 0.14, -1.16);
     gantryBack.castShadow = true;
+    attachEdges(gantryBack);
     gantryPivot.add(gantryBack);
 
     // Digital position indicator screen on front face of gantry body
     const dpiPanel = new THREE.Mesh(
-      new THREE.BoxGeometry(0.62, 0.44, 0.04),
-      new THREE.MeshStandardMaterial({ color: "#0f172a", emissive: "#0369a1", emissiveIntensity: 0.45 })
+      new THREE.BoxGeometry(0.62, 0.42, 0.04),
+      new THREE.MeshStandardMaterial({ color: "#0f172a", emissive: "#075C3B", emissiveIntensity: 0.55 })
     );
-    dpiPanel.position.set(0, 0.15, -0.87);
+    dpiPanel.position.set(0, 0.15, -0.86);
     gantryPivot.add(dpiPanel);
 
-    // Upper overhanging C-arm reaching out to z=0 (isocentre vertical line)
-    const upperArm = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.54, 1.38), linacWhite);
+    // Sculpted upper overhanging C-arm reaching out to z=0 (isocentre vertical line)
+    const upperArm = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.52, 1.40), linacWhite);
     upperArm.position.set(0, 1.18, -0.58);
     upperArm.castShadow = true;
+    attachEdges(upperArm);
     gantryPivot.add(upperArm);
 
-    // VitalBeam blue racing stripe along C-arm
-    const accentStripe = new THREE.Mesh(new THREE.BoxGeometry(0.87, 0.08, 1.25), linacAccent);
+    // Clean ORCI deep-green architectural accent trim along C-arm
+    const accentStripe = new THREE.Mesh(new THREE.BoxGeometry(0.87, 0.07, 1.28), linacAccent);
     accentStripe.position.set(0, 1.22, -0.56);
     gantryPivot.add(accentStripe);
+
+    // Retracted kV Imaging Arms flanking the gantry (like image 2 clinical LINAC)
+    const kvArmL = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.12, 0.72), linacSlate);
+    kvArmL.position.set(-0.56, 0.05, -0.68);
+    gantryPivot.add(kvArmL);
+    const kvPanelL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.34, 0.36), linacWhite);
+    kvPanelL.position.set(-0.62, 0.05, -0.34);
+    attachEdges(kvPanelL);
+    gantryPivot.add(kvPanelL);
+
+    const kvArmR = kvArmL.clone();
+    kvArmR.position.x = 0.56;
+    gantryPivot.add(kvArmR);
+    const kvSrcR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, 0.28), linacWhite);
+    kvSrcR.position.set(0.64, 0.05, -0.34);
+    attachEdges(kvSrcR);
+    gantryPivot.add(kvSrcR);
 
     // Rounded head housing & collimator drum (outer shell toggles translucent in X-Ray Cutaway mode)
     const headShellMat = new THREE.MeshStandardMaterial({

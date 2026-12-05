@@ -1,5 +1,7 @@
-# ORCI Varian VitalBeam 10 MV: Milestone 1 Photoneutron Comparison Run
+# ORCI Varian VitalBeam 10 MV: High-Statistics Photoneutron Comparison Run (350k e-)
 /run/numberOfThreads 4
+/orci/geometry/mode head
+/orci/geometry/fieldSizeCm 10.0
 /orci/physics/photoNuclearBias 300.0
 /run/initialize
 
@@ -17,5 +19,5 @@
 /orci/output/format csv
 /orci/output/prefix output/neutron_spectra/vitalbeam_10MV
 
-/run/printProgress 20000
-/run/beamOn 100000
+/run/printProgress 50000
+/run/beamOn 350000

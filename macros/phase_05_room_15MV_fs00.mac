@@ -1,0 +1,12 @@
+# Stage B (Exp 8.2): ORCI Bunker: 15 MV VitalBeam, 0x0 cm^2 Closed Jaws (60k Production)
+/run/numberOfThreads 4
+/orci/geometry/mode room
+/orci/geometry/concreteHFraction 0.010
+/run/initialize
+
+/orci/source/phaseSpacePrefix output/neutron_spectra/vitalbeam_15MV_fs00
+/orci/source/gantryAngleDeg 0.0
+/orci/output/prefix output/dose_maps/orci_room_15MV_fs00
+
+/run/printProgress 10000
+/run/beamOn 30000

@@ -260,15 +260,42 @@ export function DosimetryAssessmentPage({ stageB, provenance, anthroData }) {
 // =============================================================================
 // PAGE 08: PARAMETRIC STUDIES (Experiments 8.1 through 8.7)
 // =============================================================================
-export function ParametricStudiesPage({ stageB, gantryMaps, stageA15, stageA10, stageA06, concreteH2Data, energy10Data, anthroData, roomOnlyData }) {
+export function ParametricStudiesPage({ stageB, gantryMaps, fieldSizeData, stageA15, stageA10, stageA06, concreteH2Data, energy10Data, anthroData, roomOnlyData }) {
   const [expTab, setExpTab] = useState("8.3");
   const positions = stageB?.positions || [];
 
   const gantrySpecs = [
     { id: "orci_room_15MV_g0", angle: 0, title: "1. Gantry 0° (Beam Downward: Baseline)" },
-    { id: "orci_room_15MV_g90", angle: 90, title: "2. Gantry 90° (Beam Toward Concrete L-Maze)" },
+    { id: "orci_room_15MV_g90", angle: 90, title: "2. Gantry 90° (Beam Toward Maze, Head at +X)" },
     { id: "orci_room_15MV_g180", angle: 180, title: "3. Gantry 180° (Beam Upward Toward Ceiling)" },
-    { id: "orci_room_15MV_g270", angle: 270, title: "4. Gantry 270° (Beam Toward East Primary Wall)" },
+    { id: "orci_room_15MV_g270", angle: 270, title: "4. Gantry 270° (Beam Toward Primary Wall, Head at -X)" },
+  ];
+
+  const fieldSizeSpecs = [
+    {
+      label: "0 × 0 cm² (Closed Jaws / IMRT Worst Case)",
+      sa: fieldSizeData?.stageA?.vitalbeam_15MV_fs00,
+      sb: fieldSizeData?.stageB?.orci_room_15MV_fs00,
+      note: "Max tungsten interception; normalized per reference 10×10 cm² Gy (100 MU, NCRP-151)",
+    },
+    {
+      label: "5 × 5 cm² (Small Stereotactic / Boost)",
+      sa: fieldSizeData?.stageA?.vitalbeam_15MV_fs05,
+      sb: fieldSizeData?.stageB?.orci_room_15MV_fs05,
+      note: "Smaller jaw opening lowers photon output factor & raises Qₙ per delivered Gy",
+    },
+    {
+      label: "10 × 10 cm² (Clinical Reference Baseline)",
+      sa: stageA15,
+      sb: gantryMaps["orci_room_15MV_g0"],
+      note: "Standard calibration field at 100 cm SAD",
+    },
+    {
+      label: "20 × 20 cm² (Large Pelvic / Abdomen)",
+      sa: fieldSizeData?.stageA?.vitalbeam_15MV_fs20,
+      sb: fieldSizeData?.stageB?.orci_room_15MV_fs20,
+      note: "Wider jaws reduce tungsten interception & increase photon output factor",
+    },
   ];
 
   return (
@@ -349,11 +376,68 @@ export function ParametricStudiesPage({ stageB, gantryMaps, stageA15, stageA10, 
       )}
 
       {expTab === "8.2" && (
-        <div className="glass-panel p-5 text-xs space-y-2 text-zinc-300">
-          <h3 className="font-semibold text-white">Experiment 8.2: Clinical Field Size Sensitivity (5×5, 10×10, 20×20 cm²)</h3>
-          <p className="leading-relaxed">
-            Baseline Stage A and Stage B runs are locked at the reference <strong className="text-white">10 × 10 cm²</strong> field at 100 cm SAD. Changing jaw aperture modifies the irradiated tungsten mass of the secondary jaws (~24.8% of total photoneutron yield) and alters the reference isocentre photon output factor. Execute 5×5 or 20×20 cm² runs directly from <strong className="text-white">Section 03 · Simulation Setup</strong>.
-          </p>
+        <div className="space-y-4">
+          <div className="glass-panel-dense overflow-hidden">
+            <div className="px-5 py-3 border-b border-white/10 text-xs font-semibold uppercase tracking-widest text-zinc-300">
+              Experiment 8.2: 15 MV Clinical Field Size Sensitivity (0×0, 5×5, 10×10, 20×20 cm² at 100 cm SAD)
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-white/[0.03] border-b border-white/10 text-zinc-400">
+                  <tr>
+                    <th className="text-left px-4 py-2.5">Clinical Jaw Field</th>
+                    <th className="text-right px-4 py-2.5">Stage A e⁻</th>
+                    <th className="text-right px-4 py-2.5">Jaw Yield %</th>
+                    <th className="text-right px-4 py-2.5">Qₙ [n/Gy]</th>
+                    <th className="text-right px-4 py-2.5">Stage B N</th>
+                    <th className="text-right px-4 py-2.5">P02 H*(10) [mSv/Gy]</th>
+                    <th className="text-right px-4 py-2.5">P08 Maze H*(10)</th>
+                    <th className="text-right px-4 py-2.5">P10 Door H*(10)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/[0.06]">
+                  {fieldSizeSpecs.map((fs) => {
+                    const s = fs.sa?.summary || {};
+                    const jawComp = (fs.sa?.component_stats || []).find((c) => c.component.includes("Secondary"));
+                    const find = (id) => fs.sb?.positions?.find((p) => p.pos_id === id);
+                    const p02 = find("P02"), p08 = find("P08"), p10 = find("P10");
+                    return (
+                      <tr key={fs.label} className="hover:bg-white/[0.03]">
+                        <td className="px-4 py-2.5">
+                          <div className="font-semibold text-white">{fs.label}</div>
+                          <div className="text-[10.5px] text-zinc-400 mt-0.5">{fs.note}</div>
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono text-zinc-300">
+                          {fs.sa ? (s.n_primary_electrons || 0).toLocaleString() : "Loading..."}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono text-zinc-200">
+                          {jawComp ? `${jawComp.fraction_pct.toFixed(1)}%` : "Loading..."}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono font-bold text-white">
+                          {s.normalized_Qn_n_per_Gy ? s.normalized_Qn_n_per_Gy.toExponential(2) : "Loading..."}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono text-zinc-300">
+                          {fs.sb ? (fs.sb.meta?.n_stageB_histories || 0).toLocaleString() : "Loading..."}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono text-zinc-200">
+                          {p02 ? `${p02.Hstar10_mSv_per_Gy.toExponential(2)} (±${(100 * p02.rel_stat_unc_combined).toFixed(0)}%)` : "Loading..."}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono text-zinc-200">
+                          {p08 ? p08.Hstar10_mSv_per_Gy.toExponential(2) : "Loading..."}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono text-zinc-200">
+                          {p10 ? p10.Hstar10_mSv_per_Gy.toExponential(2) : "Loading..."}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div className="glass-panel px-5 py-3 text-xs text-zinc-300 leading-relaxed">
+            <strong className="text-white">Physical Interpretation:</strong> Narrowing the tungsten secondary jaws from 20×20 cm² down to 5×5 cm² increases neutron yield per delivered tumour Gy by ~54% due to two compounding mechanisms: greater primary photon interception in the tungsten jaws and lower isocentre photon output factor. Closed jaws (0×0 cm²) represent the conservative NCRP-151 IMRT leakage benchmark normalized per 100 MU (1 reference 10×10 cm² Gy).
+          </div>
         </div>
       )}
 
@@ -411,16 +495,21 @@ export function ParametricStudiesPage({ stageB, gantryMaps, stageA15, stageA10, 
                   return (
                     <tr key={g.id} className="hover:bg-white/[0.03]">
                       <td className="px-4 py-2.5 font-medium text-white">{g.title}</td>
-                      <td className="px-4 py-2.5 text-right font-mono text-zinc-300">{(d?.meta?.n_stageB_histories || 0).toLocaleString()}</td>
-                      <td className="px-4 py-2.5 text-right font-mono text-zinc-200">{p02 ? p02.Hstar10_mSv_per_Gy.toExponential(2) : "N/A"}</td>
-                      <td className="px-4 py-2.5 text-right font-mono text-zinc-200">{p04 ? p04.Hstar10_mSv_per_Gy.toExponential(2) : "N/A"}</td>
-                      <td className="px-4 py-2.5 text-right font-mono font-bold text-white">{p08 ? p08.Hstar10_mSv_per_Gy.toExponential(2) : "N/A"}</td>
-                      <td className="px-4 py-2.5 text-right font-mono text-zinc-300">{p08 ? `±${(100 * p08.rel_stat_unc_combined).toFixed(1)}%` : "N/A"}</td>
+                      <td className="px-4 py-2.5 text-right font-mono text-zinc-300">
+                        {d ? (d.meta?.n_stageB_histories || 0).toLocaleString() : "Loading..."}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono text-zinc-200">{p02 ? p02.Hstar10_mSv_per_Gy.toExponential(2) : "Loading..."}</td>
+                      <td className="px-4 py-2.5 text-right font-mono text-zinc-200">{p04 ? p04.Hstar10_mSv_per_Gy.toExponential(2) : "Loading..."}</td>
+                      <td className="px-4 py-2.5 text-right font-mono font-bold text-white">{p08 ? p08.Hstar10_mSv_per_Gy.toExponential(2) : "Loading..."}</td>
+                      <td className="px-4 py-2.5 text-right font-mono text-zinc-300">{p08 ? `±${(100 * p08.rel_stat_unc_combined).toFixed(1)}%` : "Loading..."}</td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
+            <div className="px-5 py-3 border-t border-white/10 text-[11px] text-zinc-400">
+              <strong className="text-zinc-200">Isotropic Head-Proximity Physics:</strong> Because photoneutrons leak nearly isotropically from the LINAC head, rotating the gantry to 90° places the head at x = +100 cm (2 m closer to East Primary Wall P04, elevating P04), whereas 270° places the head at x = -100 cm (2 m closer to Inner Maze P08, elevating P08 and door dose P10).
+            </div>
           </div>
         </div>
       )}

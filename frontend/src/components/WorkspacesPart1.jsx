@@ -4,6 +4,7 @@ import { VIZ_MODES } from "./bunkerVizModes";
 import DoseHeatmap2D from "./DoseHeatmap2D";
 import EnergySpectrumChart from "./EnergySpectrumChart";
 import DoseByPositionChart from "./DoseByPositionChart";
+import DoseVsDistanceChart from "./DoseVsDistanceChart";
 import IECCoordinateDiagram from "./IECCoordinateDiagram";
 import LinacInternal3D from "./LinacInternal3D";
 
@@ -861,8 +862,12 @@ export function SpatialResultsPage({ stageB }) {
           </div>
 
           <div className="glass-panel p-5">
+            <DoseVsDistanceChart positions={positions} />
+          </div>
+
+          <div className="glass-panel p-5">
             <h3 className="text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-300 mb-3">
-              Spatial Profile: Ambient Dose Equivalent H*(10) Across P01 to P11
+              Discrete Scoring Position Index Profile (P01 to P11)
             </h3>
             <div className="h-56">
               <DoseByPositionChart positions={positions} />
