@@ -246,6 +246,11 @@ export default function LinacBunker3D({
     if (nextMode === "fog" && !compact) {
       setFogPlaying(true);
       fogPlayingRef.current = true;
+    } else if (nextMode === "tracks" && !compact) {
+      setAnimEnabled(true);
+      animEnabledRef.current = true;
+      setIsPlaying(true);
+      animPlayingRef.current = true;
     }
   }, [initialVolumetric, initialRenderMode, initialXray, compact]);
 
@@ -988,7 +993,20 @@ export default function LinacBunker3D({
     const ro = new ResizeObserver(onResize);
     ro.observe(container);
 
-    return () => {
+    const switchToFog = () => {
+    setRenderMode("fog");
+    renderModeRef.current = "fog";
+  };
+  const switchToTracks = () => {
+    setRenderMode("tracks");
+    renderModeRef.current = "tracks";
+    setAnimEnabled(true);
+    animEnabledRef.current = true;
+    setIsPlaying(true);
+    animPlayingRef.current = true;
+  };
+
+  return () => {
       cancelAnimationFrame(animId);
       ro.disconnect();
       controls.dispose();
@@ -1411,6 +1429,19 @@ export default function LinacBunker3D({
     controlsRef.current.update();
   };
 
+  const switchToFog = () => {
+    setRenderMode("fog");
+    renderModeRef.current = "fog";
+  };
+  const switchToTracks = () => {
+    setRenderMode("tracks");
+    renderModeRef.current = "tracks";
+    setAnimEnabled(true);
+    animEnabledRef.current = true;
+    setIsPlaying(true);
+    animPlayingRef.current = true;
+  };
+
   return (
     <div className="relative w-full h-full min-h-[340px] rounded-b-2xl overflow-hidden bg-[#0b0c10] select-none">
       <div ref={mountRef} className="w-full h-full" />
@@ -1497,6 +1528,18 @@ export default function LinacBunker3D({
               className="w-14 accent-[#075C3B] cursor-pointer"
             />
           </label>
+          {trajectories.length > 0 && (
+            <>
+              <span className="text-white/20">|</span>
+              <button
+                onClick={switchToTracks}
+                className="btn-secondary px-2.5 py-0.5 rounded-lg text-[10px] font-semibold cursor-pointer"
+                title="Switch from Volumetric 3D Neutron Fog to Straight-Line Tracks"
+              >
+                Straight Lines
+              </button>
+            </>
+          )}
         </div>
       )}
 
@@ -1567,6 +1610,18 @@ export default function LinacBunker3D({
           >
             {animEnabled ? `Live (${activeMovingCount})` : "Static"}
           </button>
+          {volume3d?.voxels?.length > 0 && (
+            <>
+              <span className="text-white/20">|</span>
+              <button
+                onClick={switchToFog}
+                className="btn-primary px-2.5 py-0.5 rounded-lg text-[10px] font-semibold cursor-pointer"
+                title="Switch from Straight-Line Tracks to Volumetric 3D Neutron Fog"
+              >
+                Volumetric 3D Fog
+              </button>
+            </>
+          )}
         </div>
       )}
 
@@ -1655,7 +1710,7 @@ export default function LinacBunker3D({
           )}
           <span className="text-white/20">|</span>
           <button
-            onClick={() => setRenderMode("fog")}
+            onClick={switchToFog}
             className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer whitespace-nowrap ${renderMode === "fog" ? "bg-[#075C3B] text-white" : "hover:bg-white/10 text-zinc-300"}`}
           >
             3D Fog
@@ -1667,10 +1722,10 @@ export default function LinacBunker3D({
             Voxels
           </button>
           <button
-            onClick={() => setRenderMode("tracks")}
+            onClick={switchToTracks}
             className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer whitespace-nowrap ${renderMode === "tracks" ? "bg-[#075C3B] text-white" : "hover:bg-white/10 text-zinc-300"}`}
           >
-            Tracks
+            Straight Lines
           </button>
           <span className="text-white/20">|</span>
           <button
@@ -1699,9 +1754,9 @@ export default function LinacBunker3D({
           </button>
         </div>
       )}
-      {/* Bottom-Right Compact False-Colour Scale Legend (3D Fog & Voxels modes) */}
+      {/* Bottom-Right Compact False-Colour Scale Legend (Positioned clear of bottom control bar) */}
       {!compact && (renderMode === "fog" || renderMode === "voxels") && volume3d?.voxels?.length > 0 && (
-        <div className="hidden md:flex absolute bottom-3 right-3 items-center gap-2 bg-black/78 backdrop-blur-md border border-white/15 rounded-xl px-2.5 py-1.5 text-[9.5px] text-zinc-300 font-mono">
+        <div className="hidden md:flex absolute bottom-12 right-3 items-center gap-2 bg-black/78 backdrop-blur-md border border-white/15 rounded-xl px-2.5 py-1.5 text-[9.5px] text-zinc-300 font-mono">
           <span>Low</span>
           <div
             className="w-20 h-2 rounded-full border border-white/15"

@@ -657,8 +657,8 @@ export function NeutronTransportPage({ stageB, stageA15 }) {
         <div className="flex flex-wrap items-center gap-2.5 text-xs">
           <div className="flex gap-1 bg-black/50 border border-white/12 p-1 rounded-xl">
             {[
-              ["fog", "3D Neutron Fog"],
-              ["tracks", "Particle Tracks"],
+              ["fog", "Volumetric 3D Fog"],
+              ["tracks", "Straight Lines"],
               ["anatomical", "Anatomical View"],
               ["voxels", "3D Voxels"],
             ].map(([id, lbl]) => (

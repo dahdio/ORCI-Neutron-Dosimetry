@@ -50,6 +50,7 @@ const NAV_ITEMS = [
 export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [activePage, setActivePage] = useState("overview");
+  const [overview3dMode, setOverview3dMode] = useState("fog");
   const [health, setHealth] = useState(null);
   const [provenance, setProvenance] = useState(null);
   const [measurements, setMeasurements] = useState({ points: [] });
@@ -457,12 +458,32 @@ export default function App() {
                             Interactive 3D Bunker, Patient Phantom &amp; Volumetric Neutron Fog · Gantry {stageB?.meta?.gantry_angle_deg ?? 0}°
                           </div>
                         </div>
-                        <button
-                          onClick={() => setActivePage("transport")}
-                          className="btn-secondary px-3 py-1.5 rounded-xl text-[11px] font-semibold cursor-pointer"
-                        >
-                          Open Transport Explorer
-                        </button>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <div className="flex gap-1 bg-black/55 border border-white/14 p-0.5 rounded-xl text-[11px]">
+                            <button
+                              onClick={() => setOverview3dMode("fog")}
+                              className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer ${
+                                overview3dMode === "fog" ? "bg-[#075C3B] text-white" : "text-zinc-400 hover:text-white"
+                              }`}
+                            >
+                              Volumetric 3D Fog
+                            </button>
+                            <button
+                              onClick={() => setOverview3dMode("tracks")}
+                              className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer ${
+                                overview3dMode === "tracks" ? "bg-[#075C3B] text-white" : "text-zinc-400 hover:text-white"
+                              }`}
+                            >
+                              Straight Lines
+                            </button>
+                          </div>
+                          <button
+                            onClick={() => setActivePage("transport")}
+                            className="btn-secondary px-3 py-1.5 rounded-xl text-[11px] font-semibold cursor-pointer"
+                          >
+                            Open Transport Explorer
+                          </button>
+                        </div>
                       </div>
                       <div className="h-[460px] flex-1">
                         <LinacBunker3D
@@ -472,6 +493,7 @@ export default function App() {
                           volume3d={stageB?.volume3d}
                           stageABirths={stageA15?.births || []}
                           phantomMode={stageB?.phantom_mode || "anthro"}
+                          initialRenderMode={overview3dMode}
                         />
                       </div>
                     </section>
