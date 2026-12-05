@@ -464,7 +464,7 @@ export default function App() {
                             value={overview3dMode}
                             onChange={(e) => setOverview3dMode(e.target.value)}
                             className="glass-input text-[11px] font-semibold px-3 py-1.5 cursor-pointer max-w-[260px]"
-                            title="Switch between all 13 particle transport and spreading visualization modes"
+                            title="Switch between all 8 particle transport and spreading visualization modes"
                           >
                             {VIZ_MODES.map((m) => (
                               <option key={m.id} value={m.id}>

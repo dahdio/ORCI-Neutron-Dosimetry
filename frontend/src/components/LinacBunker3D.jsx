@@ -7,13 +7,9 @@ import {
   buildStreamlinesMode,
   buildWavefrontMode,
   buildIsosurfaceMode,
-  buildPinballMode,
-  buildWallAlbedoMode,
-  buildEnergySplitMode,
   buildSlicePlaneMode,
   buildCaptureGammaMode,
   buildPatientWashMode,
-  buildMachConeMode,
 } from "./bunkerVizModes";
 
 function makeGlowSprite() {
@@ -185,7 +181,7 @@ export default function LinacBunker3D({
   maxZLayer = 12,
   maxRelUnc = 1.0,
 }) {
-  const defaultMode = initialRenderMode || (initialVolumetric ? "voxels" : (initialXray ? "tracks" : "fog"));
+  const defaultMode = initialRenderMode || (initialXray ? "tracks" : "fog");
   const mountRef = useRef(null);
   const sceneRef = useRef(null);
   const cameraRef = useRef(null);
@@ -265,7 +261,7 @@ export default function LinacBunker3D({
   }, [voxelMetric]);
 
   useEffect(() => {
-    const nextMode = initialRenderMode || (initialVolumetric ? "voxels" : (initialXray ? "tracks" : "fog"));
+    const nextMode = initialRenderMode || (initialXray ? "tracks" : "fog");
     setRenderMode(nextMode);
     renderModeRef.current = nextMode;
     if (nextMode === "fog" && !compact) {
@@ -895,7 +891,7 @@ export default function LinacBunker3D({
 
       if (isSpecialMode && specialUpdaterRef.current) {
         if (specialPlayingRef.current) {
-          const rate = modeNow === "mach_cone" ? 0.16 : modeNow === "slice_plane" ? 0.12 : 0.14;
+          const rate = modeNow === "slice_plane" ? 0.12 : 0.14;
           specialPhaseRef.current = (specialPhaseRef.current + dtSec * rate * animSpeedRef.current) % 1.0;
           if (frameTick % 6 === 0) {
             setSpecialPhaseVal(Math.round(specialPhaseRef.current * 1000));
@@ -1458,7 +1454,7 @@ export default function LinacBunker3D({
   }, [volume3d, renderMode, activeMetric, maxZLayer, maxRelUnc]);
 
   // ---------------------------------------------------------------------------
-  // 5C. Build Special Transport Visualization Modes (Modes 02 to 11)
+  // 5C. Build Special Transport Visualization Modes (Modes 02 to 07)
   // ---------------------------------------------------------------------------
   useEffect(() => {
     const grp = specialGroupRef.current;
@@ -1466,7 +1462,7 @@ export default function LinacBunker3D({
     disposeGroupChildren(grp);
     specialUpdaterRef.current = null;
 
-    if (renderMode === "fog" || renderMode === "voxels" || renderMode === "tracks") return;
+    if (renderMode === "fog" || renderMode === "tracks") return;
     const gTex = glowTexRef.current || makeGlowSprite();
 
     let updater = null;
@@ -1476,12 +1472,6 @@ export default function LinacBunker3D({
       updater = buildWavefrontMode(grp, gTex);
     } else if (renderMode === "isosurface") {
       updater = buildIsosurfaceMode(grp, volume3d, activeMetric, maxZLayer);
-    } else if (renderMode === "pinball") {
-      updater = buildPinballMode(grp, trajectories, gTex);
-    } else if (renderMode === "wall_albedo") {
-      updater = buildWallAlbedoMode(grp, volume3d, activeMetric);
-    } else if (renderMode === "energy_split") {
-      updater = buildEnergySplitMode(grp, volume3d, maxZLayer, energySplitSub);
     } else if (renderMode === "slice_plane") {
       updater = buildSlicePlaneMode(grp, volume3d, activeMetric, sliceAxis);
     } else if (renderMode === "capture_gamma") {
@@ -1494,20 +1484,13 @@ export default function LinacBunker3D({
         controlsRef.current.target.set(0.0, -0.05, 0.05);
         controlsRef.current.update();
       }
-    } else if (renderMode === "mach_cone") {
-      updater = buildMachConeMode(grp, gTex);
-      if (cameraRef.current && controlsRef.current && !compact) {
-        cameraRef.current.position.set(0.2, 2.5, 5.2);
-        controlsRef.current.target.set(0.0, 0.34, 0.0);
-        controlsRef.current.update();
-      }
     }
 
     specialUpdaterRef.current = updater;
     if (updater) {
       updater.update(specialPhaseRef.current, performance.now() * 0.001, 420.0);
     }
-  }, [renderMode, volume3d, trajectories, activeMetric, maxZLayer, sliceAxis, energySplitSub, compact]);
+  }, [renderMode, volume3d, trajectories, activeMetric, maxZLayer, sliceAxis, compact]);
 
   // Camera HUD helpers
   const resetView = () => {
@@ -1547,7 +1530,7 @@ export default function LinacBunker3D({
       setSpecialPlaying(true);
       specialPlayingRef.current = true;
     }
-    if ((prev === "patient_wash" || prev === "mach_cone") && nextId !== "patient_wash" && nextId !== "mach_cone") {
+    if (prev === "patient_wash" && nextId !== "patient_wash") {
       resetView();
     }
     if (onRenderModeChange) onRenderModeChange(nextId);
@@ -1560,9 +1543,9 @@ export default function LinacBunker3D({
   };
 
   const activeModeObj = VIZ_MODES.find((m) => m.id === renderMode) || VIZ_MODES[0];
-  const isSpecialMode = renderMode !== "fog" && renderMode !== "voxels" && renderMode !== "tracks";
-  const showColorScale = ["fog", "voxels", "wall_albedo", "slice_plane"].includes(renderMode);
-  const showFieldPills = ["fog", "voxels", "isosurface", "wall_albedo", "slice_plane"].includes(renderMode);
+  const isSpecialMode = renderMode !== "fog" && renderMode !== "tracks";
+  const showColorScale = ["fog", "slice_plane"].includes(renderMode);
+  const showFieldPills = ["fog", "isosurface", "slice_plane"].includes(renderMode);
 
   return (
     <div className="relative w-full h-full min-h-[340px] rounded-b-2xl overflow-hidden bg-[#0b0c10] select-none">
@@ -1599,7 +1582,7 @@ export default function LinacBunker3D({
             <button
               onClick={() => setModeMenuOpen((o) => !o)}
               className="btn-primary px-2.5 py-0.5 rounded-lg font-semibold cursor-pointer whitespace-nowrap"
-              title="Choose any of the 13 particle transport visualization modes"
+              title="Choose any of the 8 particle transport visualization modes"
             >
               Mode: {activeModeObj.short} ({VIZ_MODES.findIndex((m) => m.id === renderMode) + 1}/{VIZ_MODES.length})
             </button>
@@ -1614,7 +1597,7 @@ export default function LinacBunker3D({
             {modeMenuOpen && (
               <div className="absolute left-0 top-8 w-80 max-h-[340px] overflow-y-auto bg-[#090a0e]/95 backdrop-blur-2xl border border-white/20 rounded-xl p-1.5 shadow-2xl z-30 space-y-0.5">
                 <div className="px-2.5 py-1 text-[9.5px] font-semibold uppercase tracking-widest text-zinc-400 border-b border-white/10 mb-1 flex justify-between">
-                  <span>Select Particle Spread Mode (13)</span>
+                  <span>Select Particle Spread Mode ({VIZ_MODES.length})</span>
                   <button onClick={() => setModeMenuOpen(false)} className="text-red-400 hover:text-red-300 cursor-pointer">Close</button>
                 </div>
                 {VIZ_MODES.map((m) => (
@@ -1753,44 +1736,40 @@ export default function LinacBunker3D({
             </>
           )}
 
-          {/* Modes 02 to 11: Unified Playback / Mode-Specific Controls */}
+          {/* Modes 02 to 07: Unified Playback / Mode-Specific Controls */}
           {isSpecialMode && (
             <>
-              {renderMode !== "energy_split" && renderMode !== "wall_albedo" && (
-                <>
-                  <button
-                    onClick={() => setSpecialPlaying((p) => !p)}
-                    className={`${specialPlaying ? "btn-danger" : "btn-primary"} px-2.5 py-0.5 rounded-lg font-semibold cursor-pointer`}
-                  >
-                    {specialPlaying ? "Pause" : "Play"}
-                  </button>
-                  <button
-                    onClick={() => {
-                      specialPhaseRef.current = 0.0;
-                      setSpecialPhaseVal(0);
-                      setSpecialPlaying(true);
-                    }}
-                    className="btn-danger px-2 py-0.5 rounded-lg font-semibold cursor-pointer"
-                  >
-                    Reset
-                  </button>
-                  <input
-                    type="range"
-                    min={0}
-                    max={1000}
-                    value={specialPhaseVal}
-                    onChange={(e) => {
-                      const v = Number(e.target.value);
-                      setSpecialPhaseVal(v);
-                      specialPhaseRef.current = v / 1000;
-                      if (specialUpdaterRef.current) {
-                        specialUpdaterRef.current.update(v / 1000, performance.now() * 0.001, 420.0);
-                      }
-                    }}
-                    className="w-16 sm:w-24 accent-[#075C3B] cursor-pointer"
-                  />
-                </>
-              )}
+              <button
+                onClick={() => setSpecialPlaying((p) => !p)}
+                className={`${specialPlaying ? "btn-danger" : "btn-primary"} px-2.5 py-0.5 rounded-lg font-semibold cursor-pointer`}
+              >
+                {specialPlaying ? "Pause" : "Play"}
+              </button>
+              <button
+                onClick={() => {
+                  specialPhaseRef.current = 0.0;
+                  setSpecialPhaseVal(0);
+                  setSpecialPlaying(true);
+                }}
+                className="btn-danger px-2 py-0.5 rounded-lg font-semibold cursor-pointer"
+              >
+                Reset
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={1000}
+                value={specialPhaseVal}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  setSpecialPhaseVal(v);
+                  specialPhaseRef.current = v / 1000;
+                  if (specialUpdaterRef.current) {
+                    specialUpdaterRef.current.update(v / 1000, performance.now() * 0.001, 420.0);
+                  }
+                }}
+                className="w-16 sm:w-24 accent-[#075C3B] cursor-pointer"
+              />
 
               {renderMode === "slice_plane" && (
                 <div className="flex items-center gap-1">
@@ -1810,32 +1789,6 @@ export default function LinacBunker3D({
                     </button>
                   ))}
                 </div>
-              )}
-
-              {renderMode === "energy_split" && (
-                <div className="flex items-center gap-1">
-                  {[
-                    ["dual", "Dual Split"],
-                    ["fast", "Fast Spotlight"],
-                    ["thermal", "Thermal Bath"],
-                  ].map(([id, lbl]) => (
-                    <button
-                      key={id}
-                      onClick={() => setEnergySplitSub(id)}
-                      className={`px-2 py-0.5 rounded-md text-[10px] font-semibold cursor-pointer ${
-                        energySplitSub === id ? "bg-[#075C3B] text-white" : "bg-white/8 text-zinc-300 hover:text-white"
-                      }`}
-                    >
-                      {lbl}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {renderMode === "mach_cone" && (
-                <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-white/10 border border-white/20 text-zinc-200">
-                  {Math.round(50 + (specialPhaseVal / 1000) * 900)} scatters · {(18.6 + (specialPhaseVal / 1000) * 341.7).toFixed(1)} ns · Conceptual 3D Wake
-                </span>
               )}
 
               {renderMode === "capture_gamma" && (
@@ -1933,12 +1886,6 @@ export default function LinacBunker3D({
                 </button>
               ))}
             </>
-          ) : renderMode === "mach_cone" ? (
-            <span className="px-1.5 text-zinc-200 font-medium flex items-center gap-2">
-              <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-sky-400 inline-block" /> Blue Front</span>
-              <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-red-500 inline-block" /> Red Mach Cone</span>
-              <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-emerald-400 inline-block" /> Green Core</span>
-            </span>
           ) : (
             <span className="px-1.5 text-zinc-200 font-semibold">
               {activeModeObj.label} ({activeModeObj.scope})
@@ -1956,12 +1903,6 @@ export default function LinacBunker3D({
             className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer whitespace-nowrap ${renderMode === "tracks" ? "bg-[#075C3B] text-white" : "hover:bg-white/10 text-zinc-300"}`}
           >
             Straight Lines
-          </button>
-          <button
-            onClick={() => selectRenderMode("mach_cone")}
-            className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer whitespace-nowrap ${renderMode === "mach_cone" ? "bg-[#075C3B] text-white" : "hover:bg-white/10 text-zinc-300"}`}
-          >
-            Mach Cone
           </button>
           <span className="text-white/20">|</span>
           <button

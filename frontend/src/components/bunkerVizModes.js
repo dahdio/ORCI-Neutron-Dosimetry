@@ -8,15 +8,10 @@ export const VIZ_MODES = [
   { id: "streamlines", num: "02", label: "Curved Flow Streamlines (Net J)", short: "02 · Streamlines", scope: "Geant4 Net Maze Flow" },
   { id: "wavefront", num: "03", label: "Spherical Wavefront & Wall Echoes", short: "03 · Wavefront", scope: "Direct vs. Albedo Echo" },
   { id: "isosurface", num: "04", label: "3D Nested Isosurface Dose Shells", short: "04 · Isosurfaces", scope: "Geant4 Threshold Shells" },
-  { id: "pinball", num: "05", label: "Pinball Random-Walk & Bounce Ripples", short: "05 · Pinball Walk", scope: "Geant4 Multi-Bounce" },
-  { id: "wall_albedo", num: "06", label: "Wall-Albedo Thermal Camera Map", short: "06 · Wall Albedo", scope: "Geant4 Surface Flux" },
-  { id: "energy_split", num: "07", label: "Fast Spotlight vs. Thermal Bath", short: "07 · Fast vs. Thermal", scope: "Geant4 Dual Energy" },
-  { id: "slice_plane", num: "08", label: "Interactive Gliding Slice Scanner", short: "08 · Slice Scanner", scope: "Geant4 Live Cut Plane" },
-  { id: "capture_gamma", num: "09", label: "Capture-Gamma Fireworks Cascade", short: "09 · Capture Gammas", scope: "Geant4 n -> gamma" },
-  { id: "patient_wash", num: "10", label: "Whole-Body Tissue Wash vs. X-Ray", short: "10 · Patient Wash", scope: "ICRP 110 Organ Exposure" },
-  { id: "mach_cone", num: "11", label: "3D Mach-Cone Wake (Blue/Red/Green)", short: "11 · Mach-Cone Wake", scope: "Conceptual / Detector Scale" },
-  { id: "tracks", num: "12", label: "Straight-Line Geant4 Tracks", short: "12 · Straight Lines", scope: "Geant4 Time-Sliced" },
-  { id: "voxels", num: "13", label: "Discrete 3D Cutaway Voxels", short: "13 · 3D Voxels", scope: "Geant4 25 cm Cubes" },
+  { id: "slice_plane", num: "05", label: "Interactive Gliding Slice Scanner", short: "05 · Slice Scanner", scope: "Geant4 Live Cut Plane" },
+  { id: "capture_gamma", num: "06", label: "Capture-Gamma Fireworks Cascade", short: "06 · Capture Gammas", scope: "Geant4 n -> gamma" },
+  { id: "patient_wash", num: "07", label: "Whole-Body Tissue Wash vs. X-Ray", short: "07 · Patient Wash", scope: "ICRP 110 Organ Exposure" },
+  { id: "tracks", num: "08", label: "Straight-Line Geant4 Tracks", short: "08 · Straight Lines", scope: "Geant4 Time-Sliced" },
 ];
 
 export function disposeGroupChildren(grp) {

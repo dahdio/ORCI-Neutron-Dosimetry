@@ -651,9 +651,9 @@ export function NeutronTransportPage({ stageB, stageA15 }) {
       <div className="glass-panel p-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-400">Section 05</div>
-          <h2 className="text-base font-semibold text-white">Stage B: 3D Particle Spread &amp; Transport Explorer (13 Modes)</h2>
+          <h2 className="text-base font-semibold text-white">Stage B: 3D Particle Spread &amp; Transport Explorer (8 Modes)</h2>
           <p className="text-xs text-zinc-400 mt-0.5">
-            Switch seamlessly across all 10 Geant4 neutron spread representations, the 3D Mach-Cone wake, straight-line tracks, and discrete 3D voxels.
+            Switch seamlessly across Volumetric 3D Neutron Fog, Curved Streamlines, Wavefront Echoes, Isosurfaces, Slice Scanner, Capture Gammas, Patient Wash, and Straight-Line Tracks.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 text-xs">
@@ -682,7 +682,7 @@ export function NeutronTransportPage({ stageB, stageA15 }) {
         </div>
       </div>
 
-      {/* Quick 13-Mode Pill Grid for Instant One-Click Switching */}
+      {/* Quick 8-Mode Pill Grid for Instant One-Click Switching */}
       <div className="glass-panel p-3 flex flex-wrap gap-1.5">
         {VIZ_MODES.map((m) => (
           <button
@@ -722,8 +722,8 @@ export function NeutronTransportPage({ stageB, stageA15 }) {
       </div>
 
       <div className="glass-panel px-5 py-3.5 text-xs text-zinc-300">
-        <strong className="text-white">Scientific Scope &amp; Provenance:</strong> Modes 01 to 10, 12, and 13 visualize real Geant4 11.5.0 MT spatial fluence, dose, and scatter data across{" "}
-        <strong className="text-white font-mono">{(stageB?.meta?.n_stageB_histories || 0).toLocaleString()}</strong> Stage B neutron histories (48×32×14 grid &amp; sampled tracks). Mode 11 (<strong className="text-white">3D Mach-Cone Wake</strong>) is an interactive conceptual / detector-scale 3D visualization (blue leading front, red expanding V-shaped wake cone, green central core track) scaled to room dimensions for educational comparison.
+        <strong className="text-white">Scientific Provenance:</strong> All 8 transport visualization modes are driven directly by real Geant4 11.5.0 MT spatial fluence, dose, and scatter data across{" "}
+        <strong className="text-white font-mono">{(stageB?.meta?.n_stageB_histories || 0).toLocaleString()}</strong> Stage B neutron histories (48×32×14 room grid &amp; sampled tracks).
       </div>
     </div>
   );
@@ -911,22 +911,8 @@ export function SpatialResultsPage({ stageB }) {
 
           <div className="glass-panel overflow-hidden">
             <div className="px-5 py-3 border-b border-white/10 text-xs flex flex-wrap items-center justify-between gap-3">
-              <span className="font-semibold text-white">Interactive 3D Volumetric Fog / Voxel Cutaway &amp; Uncertainty Mask</span>
+              <span className="font-semibold text-white">Interactive 3D Volumetric Neutron Fog Cutaway &amp; Uncertainty Mask</span>
               <div className="flex flex-wrap items-center gap-3 text-[11px] text-zinc-300">
-                <div className="flex gap-1 bg-black/50 border border-white/12 p-0.5 rounded-lg">
-                  <button
-                    onClick={() => setVolStyle("fog")}
-                    className={`px-2.5 py-0.5 rounded-md font-semibold cursor-pointer ${volStyle === "fog" ? "bg-[#075C3B] text-white" : "text-zinc-400 hover:text-white"}`}
-                  >
-                    3D Fog
-                  </button>
-                  <button
-                    onClick={() => setVolStyle("voxels")}
-                    className={`px-2.5 py-0.5 rounded-md font-semibold cursor-pointer ${volStyle === "voxels" ? "bg-[#075C3B] text-white" : "text-zinc-400 hover:text-white"}`}
-                  >
-                    Discrete Voxels
-                  </button>
-                </div>
                 <label className="flex items-center gap-1.5">
                   Metric:
                   <select value={voxelMetric} onChange={(e) => setVoxelMetric(e.target.value)} className="glass-input px-2 py-1 text-[11px]">
@@ -957,7 +943,7 @@ export function SpatialResultsPage({ stageB }) {
                 positions={positions}
                 trajectories={[]}
                 volume3d={vol}
-                initialRenderMode={volStyle}
+                initialRenderMode="fog"
                 voxelMetric={voxelMetric}
                 maxZLayer={maxZLayer}
                 maxRelUnc={maxRelUnc}
