@@ -13,6 +13,7 @@ import {
   Terminal,
 } from "lucide-react";
 import LinacBunker3D from "./components/LinacBunker3D";
+import { VIZ_MODES } from "./components/bunkerVizModes";
 import DoseHeatmap2D from "./components/DoseHeatmap2D";
 import DoseByPositionChart from "./components/DoseByPositionChart";
 import {
@@ -459,24 +460,18 @@ export default function App() {
                           </div>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <div className="flex gap-1 bg-black/55 border border-white/14 p-0.5 rounded-xl text-[11px]">
-                            <button
-                              onClick={() => setOverview3dMode("fog")}
-                              className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer ${
-                                overview3dMode === "fog" ? "bg-[#075C3B] text-white" : "text-zinc-400 hover:text-white"
-                              }`}
-                            >
-                              Volumetric 3D Fog
-                            </button>
-                            <button
-                              onClick={() => setOverview3dMode("tracks")}
-                              className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer ${
-                                overview3dMode === "tracks" ? "bg-[#075C3B] text-white" : "text-zinc-400 hover:text-white"
-                              }`}
-                            >
-                              Straight Lines
-                            </button>
-                          </div>
+                          <select
+                            value={overview3dMode}
+                            onChange={(e) => setOverview3dMode(e.target.value)}
+                            className="glass-input text-[11px] font-semibold px-3 py-1.5 cursor-pointer max-w-[260px]"
+                            title="Switch between all 13 particle transport and spreading visualization modes"
+                          >
+                            {VIZ_MODES.map((m) => (
+                              <option key={m.id} value={m.id}>
+                                {m.num} · {m.label}
+                              </option>
+                            ))}
+                          </select>
                           <button
                             onClick={() => setActivePage("transport")}
                             className="btn-secondary px-3 py-1.5 rounded-xl text-[11px] font-semibold cursor-pointer"
@@ -494,6 +489,7 @@ export default function App() {
                           stageABirths={stageA15?.births || []}
                           phantomMode={stageB?.phantom_mode || "anthro"}
                           initialRenderMode={overview3dMode}
+                          onRenderModeChange={setOverview3dMode}
                         />
                       </div>
                     </section>

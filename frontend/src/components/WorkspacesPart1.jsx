@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import LinacBunker3D from "./LinacBunker3D";
+import { VIZ_MODES } from "./bunkerVizModes";
 import DoseHeatmap2D from "./DoseHeatmap2D";
 import EnergySpectrumChart from "./EnergySpectrumChart";
 import DoseByPositionChart from "./DoseByPositionChart";
@@ -643,40 +644,30 @@ export function LinacSourcePage({ stageA15, stageA10, stageA06 }) {
 export function NeutronTransportPage({ stageB, stageA15 }) {
   const [viewMode, setViewMode] = useState("fog");
   const [bodyOpacity, setBodyOpacity] = useState(0.40);
+  const activeModeInfo = VIZ_MODES.find((m) => m.id === viewMode) || VIZ_MODES[0];
 
   return (
     <div className="space-y-4">
       <div className="glass-panel p-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-400">Section 05</div>
-          <h2 className="text-base font-semibold text-white">Stage B: Volumetric 3D Neutron Fog, Patient Interaction &amp; L-Maze Diffusion</h2>
+          <h2 className="text-base font-semibold text-white">Stage B: 3D Particle Spread &amp; Transport Explorer (13 Modes)</h2>
           <p className="text-xs text-zinc-400 mt-0.5">
-            Diffusing 3D volumetric radiation cloud rendered directly from the 48×32×14 Geant4 grid, plus discrete trajectory and voxel inspection modes.
+            Switch seamlessly across all 10 Geant4 neutron spread representations, the 3D Mach-Cone wake, straight-line tracks, and discrete 3D voxels.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 text-xs">
-          <div className="flex gap-1 bg-black/50 border border-white/12 p-1 rounded-xl">
-            {[
-              ["fog", "Volumetric 3D Fog"],
-              ["tracks", "Straight Lines"],
-              ["anatomical", "Anatomical View"],
-              ["voxels", "3D Voxels"],
-            ].map(([id, lbl]) => (
-              <button
-                key={id}
-                onClick={() => {
-                  setViewMode(id);
-                  if (id === "anatomical") setBodyOpacity(0.18);
-                  else if (id === "fog") setBodyOpacity(0.42);
-                }}
-                className={`px-3 py-1 rounded-lg font-semibold cursor-pointer text-[11px] ${
-                  viewMode === id ? "bg-[#075C3B] text-white" : "text-zinc-400 hover:text-white"
-                }`}
-              >
-                {lbl}
-              </button>
+          <select
+            value={viewMode}
+            onChange={(e) => setViewMode(e.target.value)}
+            className="glass-input text-xs font-semibold px-3 py-1.5 cursor-pointer"
+          >
+            {VIZ_MODES.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.num} · {m.label} ({m.scope})
+              </option>
             ))}
-          </div>
+          </select>
           <label className="flex items-center gap-2 text-[11px] text-zinc-300 glass-chip rounded-xl px-3 py-1.5">
             Body Opacity
             <input
@@ -691,29 +682,48 @@ export function NeutronTransportPage({ stageB, stageA15 }) {
         </div>
       </div>
 
+      {/* Quick 13-Mode Pill Grid for Instant One-Click Switching */}
+      <div className="glass-panel p-3 flex flex-wrap gap-1.5">
+        {VIZ_MODES.map((m) => (
+          <button
+            key={m.id}
+            onClick={() => setViewMode(m.id)}
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition ${
+              viewMode === m.id
+                ? "btn-primary"
+                : "btn-secondary text-zinc-300"
+            }`}
+          >
+            {m.short}
+          </button>
+        ))}
+      </div>
+
       <div className="glass-panel overflow-hidden">
-        <div className="px-5 py-3 border-b border-white/10 text-xs font-semibold flex justify-between">
-          <span className="text-white">Interactive 3D Bunker, Patient Phantom &amp; Diffusing Neutron Cloud</span>
-          <span className="text-zinc-400">Real 48×32×14 Geant4 volumetric field (use 3D Fog / Voxels / Tracks below)</span>
+        <div className="px-5 py-3 border-b border-white/10 text-xs font-semibold flex flex-wrap justify-between gap-2">
+          <span className="text-white">
+            Active Mode {activeModeInfo.num}: {activeModeInfo.label}
+          </span>
+          <span className="font-mono text-zinc-400">Scope: {activeModeInfo.scope}</span>
         </div>
         <div className="h-[540px]">
           <LinacBunker3D
             gantryAngleDeg={stageB?.meta?.gantry_angle_deg || 0}
             positions={stageB?.positions || []}
-            trajectories={viewMode === "anatomical" ? [] : (stageB?.trajectories || [])}
+            trajectories={stageB?.trajectories || []}
             volume3d={stageB?.volume3d}
             stageABirths={stageA15?.births || []}
             phantomMode={stageB?.phantom_mode || "anthro"}
-            initialRenderMode={viewMode === "voxels" ? "voxels" : (viewMode === "tracks" || viewMode === "anatomical" ? "tracks" : "fog")}
+            initialRenderMode={viewMode}
+            onRenderModeChange={setViewMode}
             bodyOpacity={bodyOpacity}
           />
         </div>
       </div>
 
       <div className="glass-panel px-5 py-3.5 text-xs text-zinc-300">
-        <strong className="text-white">Volumetric Diffusion Provenance:</strong> The 3D Neutron Fog cloud is rendered directly from all scored voxels in the Geant4{" "}
-        <strong className="text-white font-mono">48×32×14</strong> room mesh integrated across{" "}
-        <strong className="text-white font-mono">{(stageB?.meta?.n_stageB_histories || 0).toLocaleString()}</strong> Stage B neutron histories using the track-length estimator Φ_V = (1/V) Σ w_j l_j, showing how fast neutrons peak near the head and patient while thermal neutrons diffuse smoothly into the L-maze.
+        <strong className="text-white">Scientific Scope &amp; Provenance:</strong> Modes 01 to 10, 12, and 13 visualize real Geant4 11.5.0 MT spatial fluence, dose, and scatter data across{" "}
+        <strong className="text-white font-mono">{(stageB?.meta?.n_stageB_histories || 0).toLocaleString()}</strong> Stage B neutron histories (48×32×14 grid &amp; sampled tracks). Mode 11 (<strong className="text-white">3D Mach-Cone Wake</strong>) is an interactive conceptual / detector-scale 3D visualization (blue leading front, red expanding V-shaped wake cone, green central core track) scaled to room dimensions for educational comparison.
       </div>
     </div>
   );

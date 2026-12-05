@@ -1,6 +1,20 @@
 import React, { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import {
+  VIZ_MODES,
+  disposeGroupChildren,
+  buildStreamlinesMode,
+  buildWavefrontMode,
+  buildIsosurfaceMode,
+  buildPinballMode,
+  buildWallAlbedoMode,
+  buildEnergySplitMode,
+  buildSlicePlaneMode,
+  buildCaptureGammaMode,
+  buildPatientWashMode,
+  buildMachConeMode,
+} from "./bunkerVizModes";
 
 function makeGlowSprite() {
   const canvas = document.createElement("canvas");
@@ -162,6 +176,7 @@ export default function LinacBunker3D({
   compact = false,
   initialVolumetric = false,
   initialRenderMode = null,
+  onRenderModeChange = null,
   initialXray = false,
   phantomMode = "anthro",
   anatomyVisibility = null,
@@ -188,11 +203,14 @@ export default function LinacBunker3D({
   const volGroupRef = useRef(null);
   const fogGroupRef = useRef(null);
   const fogMatRef = useRef(null);
+  const specialGroupRef = useRef(null);
+  const specialUpdaterRef = useRef(null);
+  const glowTexRef = useRef(null);
   const spheresGroupRef = useRef(null);
   const iecGroupRef = useRef(null);
   const birthsGroupRef = useRef(null);
 
-  // Real-time 60fps Geant4 playback & Volumetric Fog diffusion refs
+  // Real-time 60fps Geant4 playback, Volumetric Fog & 13-mode visualization refs
   const animTracksRef = useRef([]);
   const animMaxTimeNsRef = useRef(400000);
   const animProgressRef = useRef(0.18); // [0..1] log-time scrubber position
@@ -204,6 +222,8 @@ export default function LinacBunker3D({
   const fogPlayingRef = useRef(!compact && defaultMode === "fog");
   const fogSteadyRef = useRef(compact);
   const fogDensityRef = useRef(1.0);
+  const specialPhaseRef = useRef(0.45);
+  const specialPlayingRef = useRef(!compact);
   const headPointsRef = useRef(null);
   const sparkPointsRef = useRef(null);
   const trailLineRef = useRef(null);
@@ -214,13 +234,18 @@ export default function LinacBunker3D({
   const [showFast, setShowFast] = useState(true);
   const [showEpi, setShowEpi] = useState(true);
   const [showThermal, setShowThermal] = useState(true);
-  const [renderMode, setRenderMode] = useState(defaultMode); // "fog" | "voxels" | "tracks"
+  const [renderMode, setRenderMode] = useState(defaultMode);
+  const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [activeMetric, setActiveMetric] = useState(voxelMetric);
   const [fogPlaying, setFogPlaying] = useState(!compact && defaultMode === "fog");
   const [fogSteady, setFogSteady] = useState(compact);
   const [fogWaveVal, setFogWaveVal] = useState(720);
   const [fogDensity, setFogDensity] = useState(1.0);
   const [fogScoredCount, setFogScoredCount] = useState(0);
+  const [specialPlaying, setSpecialPlaying] = useState(!compact);
+  const [specialPhaseVal, setSpecialPhaseVal] = useState(450);
+  const [sliceAxis, setSliceAxis] = useState("z");
+  const [energySplitSub, setEnergySplitSub] = useState("dual");
   const [xrayHead, setXrayHead] = useState(initialXray);
   const [showPatient, setShowPatient] = useState(phantomMode !== "room_only");
   const [showIEC, setShowIEC] = useState(false);
@@ -277,6 +302,10 @@ export default function LinacBunker3D({
       fogMatRef.current.uniforms.uDensity.value = fogDensity;
     }
   }, [fogDensity]);
+
+  useEffect(() => {
+    specialPlayingRef.current = specialPlaying;
+  }, [specialPlaying]);
 
   useEffect(() => {
     animPlayingRef.current = isPlaying;
@@ -742,6 +771,7 @@ export default function LinacBunker3D({
     scene.add(animGroup);
 
     const glowTex = makeGlowSprite();
+    glowTexRef.current = glowTex;
     const MAX_HEADS = 256;
     const headGeo = new THREE.BufferGeometry();
     headGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(MAX_HEADS * 3), 3));
@@ -805,6 +835,10 @@ export default function LinacBunker3D({
     fogGroupRef.current = fogGroup;
     scene.add(fogGroup);
 
+    const specialGroup = new THREE.Group();
+    specialGroupRef.current = specialGroup;
+    scene.add(specialGroup);
+
     // Static key architectural pin anchors
     const pinAnchors = [
       { id: "head", label: "LINAC Head", pos: () => g4To3(0, 0, 105), color: "#ef4444" },
@@ -831,18 +865,22 @@ export default function LinacBunker3D({
           (targetGantryRadRef.current - gantryPivotRef.current.rotation.z) * 0.1;
       }
 
-      // Advance Volumetric 3D Neutron Fog shader & visibility at 60 FPS
+      // Advance Volumetric 3D Neutron Fog, 10 Special Transport Modes & Tracks at 60 FPS
       const modeNow = renderModeRef.current;
       const isFogMode = modeNow === "fog";
       const isVoxelsMode = modeNow === "voxels";
       const isTracksMode = modeNow === "tracks";
+      const isSpecialMode = !isFogMode && !isVoxelsMode && !isTracksMode;
 
       if (fogGroupRef.current) fogGroupRef.current.visible = isFogMode;
       if (volGroupRef.current) volGroupRef.current.visible = isVoxelsMode;
+      if (specialGroupRef.current) specialGroupRef.current.visible = isSpecialMode;
+
+      const ptScale = Math.max(240, container.clientHeight * Math.min(window.devicePixelRatio, 2) * 0.62);
 
       if (isFogMode && fogMatRef.current) {
         fogMatRef.current.uniforms.uTime.value = now * 0.001;
-        fogMatRef.current.uniforms.uPointScale.value = Math.max(240, container.clientHeight * Math.min(window.devicePixelRatio, 2) * 0.62);
+        fogMatRef.current.uniforms.uPointScale.value = ptScale;
         if (fogSteadyRef.current) {
           fogWaveRef.current = 2.0;
         } else if (fogPlayingRef.current) {
@@ -853,6 +891,17 @@ export default function LinacBunker3D({
         if (frameTick % 6 === 0 && !fogSteadyRef.current) {
           setFogWaveVal(Math.round(Math.min(1.0, fogWaveRef.current / 1.32) * 1000));
         }
+      }
+
+      if (isSpecialMode && specialUpdaterRef.current) {
+        if (specialPlayingRef.current) {
+          const rate = modeNow === "mach_cone" ? 0.16 : modeNow === "slice_plane" ? 0.12 : 0.14;
+          specialPhaseRef.current = (specialPhaseRef.current + dtSec * rate * animSpeedRef.current) % 1.0;
+          if (frameTick % 6 === 0) {
+            setSpecialPhaseVal(Math.round(specialPhaseRef.current * 1000));
+          }
+        }
+        specialUpdaterRef.current.update(specialPhaseRef.current, now * 0.001, ptScale);
       }
 
       // Advance & render real Geant4 time-sliced particle animation at 60 FPS (Tracks mode)
@@ -1408,6 +1457,58 @@ export default function LinacBunker3D({
     setFogScoredCount(count);
   }, [volume3d, renderMode, activeMetric, maxZLayer, maxRelUnc]);
 
+  // ---------------------------------------------------------------------------
+  // 5C. Build Special Transport Visualization Modes (Modes 02 to 11)
+  // ---------------------------------------------------------------------------
+  useEffect(() => {
+    const grp = specialGroupRef.current;
+    if (!grp) return;
+    disposeGroupChildren(grp);
+    specialUpdaterRef.current = null;
+
+    if (renderMode === "fog" || renderMode === "voxels" || renderMode === "tracks") return;
+    const gTex = glowTexRef.current || makeGlowSprite();
+
+    let updater = null;
+    if (renderMode === "streamlines") {
+      updater = buildStreamlinesMode(grp, gTex);
+    } else if (renderMode === "wavefront") {
+      updater = buildWavefrontMode(grp, gTex);
+    } else if (renderMode === "isosurface") {
+      updater = buildIsosurfaceMode(grp, volume3d, activeMetric, maxZLayer);
+    } else if (renderMode === "pinball") {
+      updater = buildPinballMode(grp, trajectories, gTex);
+    } else if (renderMode === "wall_albedo") {
+      updater = buildWallAlbedoMode(grp, volume3d, activeMetric);
+    } else if (renderMode === "energy_split") {
+      updater = buildEnergySplitMode(grp, volume3d, maxZLayer, energySplitSub);
+    } else if (renderMode === "slice_plane") {
+      updater = buildSlicePlaneMode(grp, volume3d, activeMetric, sliceAxis);
+    } else if (renderMode === "capture_gamma") {
+      updater = buildCaptureGammaMode(grp, trajectories, gTex);
+    } else if (renderMode === "patient_wash") {
+      updater = buildPatientWashMode(grp, gTex);
+      setShowPatient(true);
+      if (cameraRef.current && controlsRef.current && !compact) {
+        cameraRef.current.position.set(1.9, 1.55, 2.35);
+        controlsRef.current.target.set(0.0, -0.05, 0.05);
+        controlsRef.current.update();
+      }
+    } else if (renderMode === "mach_cone") {
+      updater = buildMachConeMode(grp, gTex);
+      if (cameraRef.current && controlsRef.current && !compact) {
+        cameraRef.current.position.set(0.2, 2.5, 5.2);
+        controlsRef.current.target.set(0.0, 0.34, 0.0);
+        controlsRef.current.update();
+      }
+    }
+
+    specialUpdaterRef.current = updater;
+    if (updater) {
+      updater.update(specialPhaseRef.current, performance.now() * 0.001, 420.0);
+    }
+  }, [renderMode, volume3d, trajectories, activeMetric, maxZLayer, sliceAxis, energySplitSub, compact]);
+
   // Camera HUD helpers
   const resetView = () => {
     if (!cameraRef.current || !controlsRef.current) return;
@@ -1429,18 +1530,39 @@ export default function LinacBunker3D({
     controlsRef.current.update();
   };
 
-  const switchToFog = () => {
-    setRenderMode("fog");
-    renderModeRef.current = "fog";
+  const selectRenderMode = (nextId) => {
+    const prev = renderModeRef.current;
+    setRenderMode(nextId);
+    renderModeRef.current = nextId;
+    setModeMenuOpen(false);
+    if (nextId === "tracks") {
+      setAnimEnabled(true);
+      animEnabledRef.current = true;
+      setIsPlaying(true);
+      animPlayingRef.current = true;
+    } else if (nextId === "fog") {
+      setFogPlaying(true);
+      fogPlayingRef.current = true;
+    } else if (nextId !== "voxels") {
+      setSpecialPlaying(true);
+      specialPlayingRef.current = true;
+    }
+    if ((prev === "patient_wash" || prev === "mach_cone") && nextId !== "patient_wash" && nextId !== "mach_cone") {
+      resetView();
+    }
+    if (onRenderModeChange) onRenderModeChange(nextId);
   };
-  const switchToTracks = () => {
-    setRenderMode("tracks");
-    renderModeRef.current = "tracks";
-    setAnimEnabled(true);
-    animEnabledRef.current = true;
-    setIsPlaying(true);
-    animPlayingRef.current = true;
+
+  const cycleMode = (dir) => {
+    const idx = VIZ_MODES.findIndex((m) => m.id === renderMode);
+    const nextIdx = (idx + dir + VIZ_MODES.length) % VIZ_MODES.length;
+    selectRenderMode(VIZ_MODES[nextIdx].id);
   };
+
+  const activeModeObj = VIZ_MODES.find((m) => m.id === renderMode) || VIZ_MODES[0];
+  const isSpecialMode = renderMode !== "fog" && renderMode !== "voxels" && renderMode !== "tracks";
+  const showColorScale = ["fog", "voxels", "wall_albedo", "slice_plane"].includes(renderMode);
+  const showFieldPills = ["fog", "voxels", "isosurface", "wall_albedo", "slice_plane"].includes(renderMode);
 
   return (
     <div className="relative w-full h-full min-h-[340px] rounded-b-2xl overflow-hidden bg-[#0b0c10] select-none">
@@ -1462,164 +1584,271 @@ export default function LinacBunker3D({
             )
         )}
 
-      {/* Top-Left Volumetric 3D Neutron Fog Diffusion HUD (Text-only, zero icons) */}
-      {!compact && renderMode === "fog" && volume3d?.voxels?.length > 0 && (
-        <div className="absolute top-3 left-3 flex flex-wrap items-center gap-1.5 bg-black/78 backdrop-blur-md border border-white/15 rounded-xl px-2.5 py-1.5 text-[10.5px] text-white shadow-lg max-w-[calc(100%-64px)]">
-          <button
-            onClick={() => {
-              if (fogSteady) {
-                setFogSteady(false);
-                fogWaveRef.current = 0.02;
-                setFogPlaying(true);
-              } else {
-                setFogPlaying((p) => !p);
-              }
-            }}
-            className={`${fogPlaying && !fogSteady ? "btn-danger" : "btn-primary"} px-2.5 py-0.5 rounded-lg font-semibold cursor-pointer`}
-          >
-            {fogPlaying && !fogSteady ? "Pause" : "Play"}
-          </button>
-          <button
-            onClick={() => {
-              setFogSteady(false);
-              fogWaveRef.current = 0.0;
-              setFogWaveVal(0);
-              setFogPlaying(true);
-            }}
-            className="btn-danger px-2 py-0.5 rounded-lg font-semibold cursor-pointer"
-          >
-            Reset
-          </button>
-          <input
-            type="range"
-            min={0}
-            max={1000}
-            value={fogSteady ? 1000 : fogWaveVal}
-            onChange={(e) => {
-              const v = Number(e.target.value);
-              setFogSteady(false);
-              setFogWaveVal(v);
-              fogWaveRef.current = (v / 1000) * 1.32;
-            }}
-            className="w-20 sm:w-28 accent-[#075C3B] cursor-pointer"
-            title="Scrub 3D neutron diffusion cloud from LINAC head through vault and L-maze"
-          />
-          <span className="hidden md:inline text-[10px] px-2 py-0.5 rounded-full bg-white/8 border border-white/15 text-zinc-200 font-medium">
-            {fogPhaseLabel(fogSteady ? 2.0 : (fogWaveVal / 1000) * 1.32)}
-          </span>
-          <button
-            onClick={() => setFogSteady((v) => !v)}
-            className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold cursor-pointer border ${
-              fogSteady
-                ? "bg-[#075C3B]/85 text-white border-white/25"
-                : "bg-white/5 text-zinc-300 border-white/15"
-            }`}
-          >
-            {fogSteady ? "Steady" : "Wave"}
-          </button>
-          <label className="hidden sm:flex items-center gap-1.5 text-[10px] text-zinc-300 pl-1">
-            <span>Density</span>
-            <input
-              type="range"
-              min={30}
-              max={160}
-              value={Math.round(fogDensity * 100)}
-              onChange={(e) => setFogDensity(Number(e.target.value) / 100)}
-              className="w-14 accent-[#075C3B] cursor-pointer"
-            />
-          </label>
-          {trajectories.length > 0 && (
+      {/* Top-Left Unified 13-Mode Visualization Selector & Playback HUD (Text-only, zero icons) */}
+      {!compact && (
+        <div className="absolute top-3 left-3 flex flex-wrap items-center gap-1.5 bg-black/82 backdrop-blur-md border border-white/15 rounded-xl px-2.5 py-1.5 text-[10.5px] text-white shadow-lg max-w-[calc(100%-64px)] z-20">
+          {/* Unified Mode Selector Button + Cycle Controls */}
+          <div className="relative flex items-center gap-1">
+            <button
+              onClick={() => cycleMode(-1)}
+              className="btn-secondary px-1.5 py-0.5 rounded-lg font-mono text-[10px] cursor-pointer"
+              title="Previous Visualization Mode"
+            >
+              Prev
+            </button>
+            <button
+              onClick={() => setModeMenuOpen((o) => !o)}
+              className="btn-primary px-2.5 py-0.5 rounded-lg font-semibold cursor-pointer whitespace-nowrap"
+              title="Choose any of the 13 particle transport visualization modes"
+            >
+              Mode: {activeModeObj.short} ({VIZ_MODES.findIndex((m) => m.id === renderMode) + 1}/{VIZ_MODES.length})
+            </button>
+            <button
+              onClick={() => cycleMode(1)}
+              className="btn-secondary px-1.5 py-0.5 rounded-lg font-mono text-[10px] cursor-pointer"
+              title="Next Visualization Mode"
+            >
+              Next
+            </button>
+
+            {modeMenuOpen && (
+              <div className="absolute left-0 top-8 w-80 max-h-[340px] overflow-y-auto bg-[#090a0e]/95 backdrop-blur-2xl border border-white/20 rounded-xl p-1.5 shadow-2xl z-30 space-y-0.5">
+                <div className="px-2.5 py-1 text-[9.5px] font-semibold uppercase tracking-widest text-zinc-400 border-b border-white/10 mb-1 flex justify-between">
+                  <span>Select Particle Spread Mode (13)</span>
+                  <button onClick={() => setModeMenuOpen(false)} className="text-red-400 hover:text-red-300 cursor-pointer">Close</button>
+                </div>
+                {VIZ_MODES.map((m) => (
+                  <button
+                    key={m.id}
+                    onClick={() => selectRenderMode(m.id)}
+                    className={`w-full text-left px-2.5 py-1.5 rounded-lg transition cursor-pointer flex items-center justify-between gap-2 ${
+                      renderMode === m.id
+                        ? "bg-[#075C3B] text-white font-semibold"
+                        : "text-zinc-200 hover:bg-white/10"
+                    }`}
+                  >
+                    <span className="truncate text-[11px]">
+                      <span className="font-mono opacity-70 mr-1.5">{m.num}</span>
+                      {m.label}
+                    </span>
+                    <span className="text-[9px] font-mono opacity-75 shrink-0">{m.scope}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <span className="text-white/20">|</span>
+
+          {/* Mode 01: Volumetric 3D Neutron Fog Controls */}
+          {renderMode === "fog" && volume3d?.voxels?.length > 0 && (
             <>
-              <span className="text-white/20">|</span>
               <button
-                onClick={switchToTracks}
-                className="btn-secondary px-2.5 py-0.5 rounded-lg text-[10px] font-semibold cursor-pointer"
-                title="Switch from Volumetric 3D Neutron Fog to Straight-Line Tracks"
+                onClick={() => {
+                  if (fogSteady) {
+                    setFogSteady(false);
+                    fogWaveRef.current = 0.02;
+                    setFogPlaying(true);
+                  } else {
+                    setFogPlaying((p) => !p);
+                  }
+                }}
+                className={`${fogPlaying && !fogSteady ? "btn-danger" : "btn-primary"} px-2.5 py-0.5 rounded-lg font-semibold cursor-pointer`}
               >
-                Straight Lines
+                {fogPlaying && !fogSteady ? "Pause" : "Play"}
+              </button>
+              <button
+                onClick={() => {
+                  setFogSteady(false);
+                  fogWaveRef.current = 0.0;
+                  setFogWaveVal(0);
+                  setFogPlaying(true);
+                }}
+                className="btn-danger px-2 py-0.5 rounded-lg font-semibold cursor-pointer"
+              >
+                Reset
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={1000}
+                value={fogSteady ? 1000 : fogWaveVal}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  setFogSteady(false);
+                  setFogWaveVal(v);
+                  fogWaveRef.current = (v / 1000) * 1.32;
+                }}
+                className="w-16 sm:w-24 accent-[#075C3B] cursor-pointer"
+              />
+              <button
+                onClick={() => setFogSteady((v) => !v)}
+                className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold cursor-pointer border ${
+                  fogSteady ? "bg-[#075C3B]/85 text-white border-white/25" : "bg-white/5 text-zinc-300 border-white/15"
+                }`}
+              >
+                {fogSteady ? "Steady" : "Wave"}
+              </button>
+              <label className="hidden lg:flex items-center gap-1 text-[10px] text-zinc-300">
+                <span>Density</span>
+                <input
+                  type="range"
+                  min={30}
+                  max={160}
+                  value={Math.round(fogDensity * 100)}
+                  onChange={(e) => setFogDensity(Number(e.target.value) / 100)}
+                  className="w-14 accent-[#075C3B] cursor-pointer"
+                />
+              </label>
+            </>
+          )}
+
+          {/* Mode 12: Straight-Line Geant4 Tracks Controls */}
+          {renderMode === "tracks" && trajectories.length > 0 && (
+            <>
+              <button
+                onClick={() => {
+                  if (!animEnabled) { setAnimEnabled(true); setIsPlaying(true); }
+                  else setIsPlaying((p) => !p);
+                }}
+                className={`${isPlaying && animEnabled ? "btn-danger" : "btn-primary"} px-2.5 py-0.5 rounded-lg font-semibold cursor-pointer`}
+              >
+                {isPlaying && animEnabled ? "Pause" : "Play"}
+              </button>
+              <button
+                onClick={() => {
+                  animProgressRef.current = 0.0;
+                  setSliderVal(0);
+                  setSimTimeNs(0.8);
+                  setAnimEnabled(true);
+                }}
+                className="btn-danger px-2 py-0.5 rounded-lg font-semibold cursor-pointer"
+              >
+                Reset
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={1000}
+                value={sliderVal}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  setAnimEnabled(true);
+                  setSliderVal(v);
+                  animProgressRef.current = v / 1000;
+                }}
+                className="w-20 sm:w-24 accent-[#075C3B] cursor-pointer"
+              />
+              <span className="font-mono font-bold text-white min-w-[58px] text-right">
+                {formatSimTime(simTimeNs)}
+              </span>
+              <button
+                onClick={() => setAnimEnabled((v) => !v)}
+                className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold cursor-pointer border ${
+                  animEnabled ? "bg-[#075C3B]/80 text-white border-white/25" : "bg-white/5 text-zinc-300 border-white/15"
+                }`}
+              >
+                {animEnabled ? `Live (${activeMovingCount})` : "Static"}
               </button>
             </>
           )}
-        </div>
-      )}
 
-      {/* Top-Left Live Geant4 Time-Based Particle Tracks HUD (Tracks mode) */}
-      {!compact && renderMode === "tracks" && trajectories.length > 0 && (
-        <div className="absolute top-3 left-3 flex flex-wrap items-center gap-1.5 bg-black/75 backdrop-blur-md border border-white/15 rounded-xl px-2.5 py-1.5 text-[10.5px] text-white shadow-lg max-w-[calc(100%-64px)]">
-          <button
-            onClick={() => {
-              if (!animEnabled) { setAnimEnabled(true); setIsPlaying(true); }
-              else setIsPlaying((p) => !p);
-            }}
-            className={`${isPlaying && animEnabled ? "btn-danger" : "btn-primary"} px-2.5 py-0.5 rounded-lg font-semibold cursor-pointer`}
-          >
-            {isPlaying && animEnabled ? "Pause" : "Play"}
-          </button>
-          <button
-            onClick={() => {
-              animProgressRef.current = 0.0;
-              setSliderVal(0);
-              setSimTimeNs(0.8);
-              setAnimEnabled(true);
-            }}
-            className="btn-danger px-2 py-0.5 rounded-lg font-semibold cursor-pointer"
-          >
-            Reset
-          </button>
-
-          <input
-            type="range"
-            min={0}
-            max={1000}
-            value={sliderVal}
-            onChange={(e) => {
-              const v = Number(e.target.value);
-              setAnimEnabled(true);
-              setSliderVal(v);
-              animProgressRef.current = v / 1000;
-            }}
-            className="w-24 sm:w-32 accent-[#075C3B] cursor-pointer"
-            title="Scrub real Geant4 physical simulation time (log scale: ns to µs)"
-          />
-
-          <span className="font-mono font-bold text-white min-w-[66px] text-right">
-            {formatSimTime(simTimeNs)}
-          </span>
-          <span className="hidden md:inline text-[10px] px-2 py-0.5 rounded-full bg-white/8 border border-white/15 text-zinc-200 font-medium">
-            {phaseForTime(simTimeNs)}
-          </span>
-
-          <select
-            value={playbackSpeed}
-            onChange={(e) => setPlaybackSpeed(Number(e.target.value))}
-            className="bg-black/80 text-white border border-white/20 rounded-lg px-1.5 py-0.5 text-[10px] font-mono cursor-pointer"
-          >
-            <option value={0.5}>0.5×</option>
-            <option value={1.0}>1×</option>
-            <option value={2.0}>2×</option>
-            <option value={5.0}>5×</option>
-          </select>
-
-          <button
-            onClick={() => setAnimEnabled((v) => !v)}
-            className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold cursor-pointer border ${
-              animEnabled
-                ? "bg-[#075C3B]/80 text-white border-white/25"
-                : "bg-white/5 text-zinc-300 border-white/15"
-            }`}
-          >
-            {animEnabled ? `Live (${activeMovingCount})` : "Static"}
-          </button>
-          {volume3d?.voxels?.length > 0 && (
+          {/* Modes 02 to 11: Unified Playback / Mode-Specific Controls */}
+          {isSpecialMode && (
             <>
-              <span className="text-white/20">|</span>
-              <button
-                onClick={switchToFog}
-                className="btn-primary px-2.5 py-0.5 rounded-lg text-[10px] font-semibold cursor-pointer"
-                title="Switch from Straight-Line Tracks to Volumetric 3D Neutron Fog"
-              >
-                Volumetric 3D Fog
-              </button>
+              {renderMode !== "energy_split" && renderMode !== "wall_albedo" && (
+                <>
+                  <button
+                    onClick={() => setSpecialPlaying((p) => !p)}
+                    className={`${specialPlaying ? "btn-danger" : "btn-primary"} px-2.5 py-0.5 rounded-lg font-semibold cursor-pointer`}
+                  >
+                    {specialPlaying ? "Pause" : "Play"}
+                  </button>
+                  <button
+                    onClick={() => {
+                      specialPhaseRef.current = 0.0;
+                      setSpecialPhaseVal(0);
+                      setSpecialPlaying(true);
+                    }}
+                    className="btn-danger px-2 py-0.5 rounded-lg font-semibold cursor-pointer"
+                  >
+                    Reset
+                  </button>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1000}
+                    value={specialPhaseVal}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      setSpecialPhaseVal(v);
+                      specialPhaseRef.current = v / 1000;
+                      if (specialUpdaterRef.current) {
+                        specialUpdaterRef.current.update(v / 1000, performance.now() * 0.001, 420.0);
+                      }
+                    }}
+                    className="w-16 sm:w-24 accent-[#075C3B] cursor-pointer"
+                  />
+                </>
+              )}
+
+              {renderMode === "slice_plane" && (
+                <div className="flex items-center gap-1">
+                  {[
+                    ["z", "Z Floor-Ceil"],
+                    ["x", "X Wall-Maze"],
+                    ["y", "Y Front-Back"],
+                  ].map(([ax, lbl]) => (
+                    <button
+                      key={ax}
+                      onClick={() => setSliceAxis(ax)}
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-semibold cursor-pointer ${
+                        sliceAxis === ax ? "bg-[#075C3B] text-white" : "bg-white/8 text-zinc-300 hover:text-white"
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {renderMode === "energy_split" && (
+                <div className="flex items-center gap-1">
+                  {[
+                    ["dual", "Dual Split"],
+                    ["fast", "Fast Spotlight"],
+                    ["thermal", "Thermal Bath"],
+                  ].map(([id, lbl]) => (
+                    <button
+                      key={id}
+                      onClick={() => setEnergySplitSub(id)}
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-semibold cursor-pointer ${
+                        energySplitSub === id ? "bg-[#075C3B] text-white" : "bg-white/8 text-zinc-300 hover:text-white"
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {renderMode === "mach_cone" && (
+                <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-white/10 border border-white/20 text-zinc-200">
+                  {Math.round(50 + (specialPhaseVal / 1000) * 900)} scatters · {(18.6 + (specialPhaseVal / 1000) * 341.7).toFixed(1)} ns · Conceptual 3D Wake
+                </span>
+              )}
+
+              {renderMode === "capture_gamma" && (
+                <span className="hidden md:inline text-[10px] px-2 py-0.5 rounded-full bg-white/8 border border-white/15 text-zinc-200">
+                  Violet n → Magenta Capture → Gold 2.22 MeV / 478 keV γ
+                </span>
+              )}
+
+              {renderMode === "patient_wash" && (
+                <span className="hidden md:inline text-[10px] px-2 py-0.5 rounded-full bg-white/8 border border-white/15 text-zinc-200">
+                  Narrow Gold X-Ray vs. Whole-Body Neutron Wash
+                </span>
+              )}
             </>
           )}
         </div>
@@ -1646,9 +1875,9 @@ export default function LinacBunker3D({
         </div>
       )}
 
-      {/* Bottom-Left Legend & Mode Switcher (3D Fog | Voxels | Tracks) */}
+      {/* Bottom-Left Legend, Field Pills & Quick View Toggles */}
       {!compact && (
-        <div className="absolute bottom-3 left-3 right-3 sm:right-auto flex flex-wrap items-center gap-1 bg-black/78 backdrop-blur-md border border-white/15 rounded-xl px-2.5 py-1.5 text-[10px] text-white">
+        <div className="absolute bottom-3 left-3 right-3 sm:right-auto flex flex-wrap items-center gap-1 bg-black/80 backdrop-blur-md border border-white/15 rounded-xl px-2.5 py-1.5 text-[10px] text-white">
           {renderMode === "tracks" ? (
             <>
               <button
@@ -1683,7 +1912,7 @@ export default function LinacBunker3D({
                 <span className="w-2 h-0.5 bg-purple-400 inline-block" /> Th
               </button>
             </>
-          ) : (
+          ) : showFieldPills ? (
             <>
               {[
                 ["hstar10", "H*(10)"],
@@ -1703,29 +1932,36 @@ export default function LinacBunker3D({
                   {mLbl}
                 </button>
               ))}
-              <span className="hidden lg:inline text-[9.5px] font-mono text-zinc-400 px-1">
-                {(fogScoredCount || volume3d?.scored_voxels || 0).toLocaleString()} cells
-              </span>
             </>
+          ) : renderMode === "mach_cone" ? (
+            <span className="px-1.5 text-zinc-200 font-medium flex items-center gap-2">
+              <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-sky-400 inline-block" /> Blue Front</span>
+              <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-red-500 inline-block" /> Red Mach Cone</span>
+              <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-emerald-400 inline-block" /> Green Core</span>
+            </span>
+          ) : (
+            <span className="px-1.5 text-zinc-200 font-semibold">
+              {activeModeObj.label} ({activeModeObj.scope})
+            </span>
           )}
           <span className="text-white/20">|</span>
           <button
-            onClick={switchToFog}
+            onClick={() => selectRenderMode("fog")}
             className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer whitespace-nowrap ${renderMode === "fog" ? "bg-[#075C3B] text-white" : "hover:bg-white/10 text-zinc-300"}`}
           >
             3D Fog
           </button>
           <button
-            onClick={() => setRenderMode("voxels")}
-            className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer whitespace-nowrap ${renderMode === "voxels" ? "bg-[#075C3B] text-white" : "hover:bg-white/10 text-zinc-300"}`}
-          >
-            Voxels
-          </button>
-          <button
-            onClick={switchToTracks}
+            onClick={() => selectRenderMode("tracks")}
             className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer whitespace-nowrap ${renderMode === "tracks" ? "bg-[#075C3B] text-white" : "hover:bg-white/10 text-zinc-300"}`}
           >
             Straight Lines
+          </button>
+          <button
+            onClick={() => selectRenderMode("mach_cone")}
+            className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer whitespace-nowrap ${renderMode === "mach_cone" ? "bg-[#075C3B] text-white" : "hover:bg-white/10 text-zinc-300"}`}
+          >
+            Mach Cone
           </button>
           <span className="text-white/20">|</span>
           <button
@@ -1754,8 +1990,9 @@ export default function LinacBunker3D({
           </button>
         </div>
       )}
+
       {/* Bottom-Right Compact False-Colour Scale Legend (Positioned clear of bottom control bar) */}
-      {!compact && (renderMode === "fog" || renderMode === "voxels") && volume3d?.voxels?.length > 0 && (
+      {!compact && showColorScale && volume3d?.voxels?.length > 0 && (
         <div className="hidden md:flex absolute bottom-12 right-3 items-center gap-2 bg-black/78 backdrop-blur-md border border-white/15 rounded-xl px-2.5 py-1.5 text-[9.5px] text-zinc-300 font-mono">
           <span>Low</span>
           <div
