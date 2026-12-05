@@ -1204,6 +1204,7 @@ export function RunManagerConsolePage({ health, runStatus, stageB, stageA15 }) {
 // PAGE 11: REPORTS, EXPORTS & COMPLETE DATA PROVENANCE
 // =============================================================================
 export function ReportsDataPage({ scenarioId, provenance }) {
+  const apiBase = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
   const provRows = provenance?.data_provenance || [];
   const downloads = [
     ["positions", "P01-P11 Spatial Fluence & Dual Dosimetry (CSV)"],
@@ -1226,7 +1227,7 @@ export function ReportsDataPage({ scenarioId, provenance }) {
           </p>
         </div>
         <a
-          href={`/api/report/${scenarioId}`}
+          href={`${apiBase}/api/report/${scenarioId}`}
           download={`${scenarioId}_scientific_report.md`}
           className="btn-primary text-xs font-semibold px-5 py-2.5 rounded-xl"
         >
@@ -1238,7 +1239,7 @@ export function ReportsDataPage({ scenarioId, provenance }) {
         {downloads.map(([kind, label]) => (
           <a
             key={kind}
-            href={`/api/download/${kind}/${scenarioId}`}
+            href={`${apiBase}/api/download/${kind}/${scenarioId}`}
             className="glass-panel hover:bg-white/[0.08] p-4 flex items-center justify-between gap-3 transition"
           >
             <div className="text-xs font-medium text-white">{label}</div>

@@ -3,8 +3,10 @@
 
 #include "G4RunManagerFactory.hh"
 #include "G4UImanager.hh"
+#ifndef ORCI_HEADLESS
 #include "G4UIExecutive.hh"
 #include "G4VisExecutive.hh"
+#endif
 #include "Randomize.hh"
 
 #include "geometry/DetectorConstruction.hh"
@@ -41,6 +43,10 @@ int main(int argc, char** argv) {
             return status;
         }
     } else {
+#ifdef ORCI_HEADLESS
+        std::cerr << "[ORCI] Headless batch build: supply a Geant4 macro file as argv[1]." << std::endl;
+        return 1;
+#else
         // Interactive visualization mode (Win32 OpenGL)
         auto visManager = std::make_unique<G4VisExecutive>();
         visManager->Initialize();
@@ -48,6 +54,7 @@ int main(int argc, char** argv) {
         auto ui = std::make_unique<G4UIExecutive>(argc, argv);
         uiManager->ApplyCommand("/control/execute macros/init_vis.mac");
         ui->SessionStart();
+#endif
     }
 
     return 0;

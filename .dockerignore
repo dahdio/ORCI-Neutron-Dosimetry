@@ -1,0 +1,13 @@
+.git
+.venv
+b/
+docs/
+frontend/
+output/logs/
+output/dose_maps/live_*
+scripts/monograph/
+__pycache__/
+*.pyc
+*.exe
+*.obj
+*.pdb

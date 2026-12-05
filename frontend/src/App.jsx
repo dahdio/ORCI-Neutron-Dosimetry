@@ -32,7 +32,7 @@ import {
   ValidationUncertaintyPage,
 } from "./components/WorkspacesPart2";
 
-const API = "";
+const API = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
 
 // Icons are permitted ONLY inside the left sidebar navigation (Design Rule 03)
 const NAV_ITEMS = [

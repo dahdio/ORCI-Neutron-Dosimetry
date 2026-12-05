@@ -36,11 +36,23 @@ LOGS_DIR = ROOT / "output" / "logs"
 MEAS_FILE = ROOT / "output" / "imported_measurements.json"
 CFG_LINAC = ROOT / "config" / "facility" / "orci_linac.json"
 CFG_ROOM = ROOT / "config" / "facility" / "treatment_room.json"
-EXE_PATH = ROOT / "b" / "orci_neutron.exe"
+def _resolve_exe_path() -> Path:
+    env_exe = os.getenv("ORCI_EXE_PATH")
+    if env_exe:
+        return Path(env_exe)
+    for cand in (ROOT / "b" / "orci_neutron", ROOT / "b" / "orci_neutron.exe"):
+        if cand.exists():
+            return cand
+    return ROOT / "b" / ("orci_neutron.exe" if os.name == "nt" else "orci_neutron")
+
+
+EXE_PATH = _resolve_exe_path()
 FRONTEND_DIST = ROOT / "frontend" / "dist"
 
-G4_ROOT = Path(r"C:\Geant4\geant4-11.4.3")
-G4_DATA = Path(r"C:\Geant4\data")
+G4_ROOT = Path(os.getenv("G4_ROOT", r"C:\Geant4\geant4-11.4.3" if os.name == "nt" else "/opt/conda"))
+G4_DATA = Path(os.getenv("GEANT4_DATA_DIR", r"C:\Geant4\data" if os.name == "nt" else "/opt/conda/share/Geant4/data"))
+G4_THREADS = int(os.getenv("ORCI_G4_THREADS", "4" if os.name == "nt" else "2"))
+MAX_ONLINE_HISTORIES = int(os.getenv("ORCI_MAX_ONLINE_HISTORIES", "200000"))
 
 COMP_NAMES = {
     0: "Target (W)",
@@ -262,11 +274,12 @@ _run_state: Dict[str, Any] = {
 
 def build_geant4_env() -> Dict[str, str]:
     env = os.environ.copy()
-    g4_bin = str(G4_ROOT / "bin")
-    if g4_bin not in env.get("PATH", ""):
-        env["PATH"] = f"{g4_bin};{env.get('PATH', '')}"
-    env["Geant4_DIR"] = str(G4_ROOT / "lib" / "cmake" / "Geant4")
-    env["GEANT4_DATA_DIR"] = str(G4_DATA)
+    if os.name == "nt":
+        g4_bin = str(G4_ROOT / "bin")
+        if g4_bin not in env.get("PATH", ""):
+            env["PATH"] = f"{g4_bin};{env.get('PATH', '')}"
+        env.setdefault("Geant4_DIR", str(G4_ROOT / "lib" / "cmake" / "Geant4"))
+        env.setdefault("GEANT4_DATA_DIR", str(G4_DATA))
     ds = {
         "G4NEUTRONHPDATA": "G4NDL4.7.1",
         "G4LEDATA": "G4EMLOW9.0",
@@ -284,9 +297,16 @@ def build_geant4_env() -> Dict[str, str]:
         "G4URRPTDATA": "G4URRPT1.1",
     }
     for k, folder in ds.items():
+        if k in env and Path(env[k]).exists():
+            continue
         p = G4_DATA / folder
         if p.exists():
             env[k] = str(p)
+        elif G4_DATA.exists():
+            prefix = folder.rstrip("0123456789.")
+            matches = sorted(G4_DATA.glob(f"{prefix}*"))
+            if matches:
+                env[k] = str(matches[-1])
     return env
 
 
@@ -301,7 +321,7 @@ def _execute_geant4_job(req: RunRequest, scenario_id: str) -> None:
 
     if req.energy_mv == 6:
         macro_text = (
-            f"/run/numberOfThreads 4\n"
+            f"/run/numberOfThreads {G4_THREADS}\n"
             f"/orci/geometry/mode head\n"
             f"/orci/geometry/fieldSizeCm {req.field_size_cm:.1f}\n"
             f"/orci/physics/photoNuclearBias 200.0\n"
@@ -334,7 +354,7 @@ def _execute_geant4_job(req: RunRequest, scenario_id: str) -> None:
         else:
             phsp_prefix = "output/neutron_spectra/vitalbeam_10MV"
         macro_text = (
-            f"/run/numberOfThreads 4\n"
+            f"/run/numberOfThreads {G4_THREADS}\n"
             f"/orci/geometry/mode room\n"
             f"/orci/geometry/concreteHFraction {h_frac:.4f}\n"
             f"/orci/geometry/phantomMode {req.phantom_mode}\n"
@@ -918,11 +938,14 @@ def compute_maze_attenuation(pos_map: Dict[str, Dict[str, Any]]) -> Dict[str, An
 # =============================================================================
 @app.get("/api/health")
 def health() -> Dict[str, Any]:
+    exe = _resolve_exe_path()
+    data_ready = G4_DATA.exists() or bool(os.getenv("G4NEUTRONHPDATA"))
     return {
         "status": "online",
         "engine": "Geant4 11.5.0 MT (QGSP_BIC_HP + EmOption4 + S(alpha,beta) + GB01)",
-        "executable_ready": EXE_PATH.exists(),
-        "data_dir_ready": G4_DATA.exists(),
+        "executable_ready": exe.exists(),
+        "data_dir_ready": data_ready,
+        "max_online_histories": MAX_ONLINE_HISTORIES,
         "milestones": {
             "compiled": EXE_PATH.exists(),
             "geometry_checked": True,
@@ -1203,8 +1226,12 @@ def get_stage_b(scenario_id: str, lite: bool = False) -> Dict[str, Any]:
 
 @app.post("/api/run")
 def trigger_geant4_run(req: RunRequest) -> Dict[str, Any]:
+    global EXE_PATH
+    EXE_PATH = _resolve_exe_path()
     if not EXE_PATH.exists():
-        raise HTTPException(status_code=500, detail="orci_neutron.exe not compiled yet.")
+        raise HTTPException(status_code=500, detail="orci_neutron executable not compiled yet.")
+    if req.n_particles > MAX_ONLINE_HISTORIES:
+        req.n_particles = MAX_ONLINE_HISTORIES
     with _run_lock:
         if _run_state["status"] == "running":
             raise HTTPException(status_code=409, detail="A Geant4 simulation is already running.")
@@ -1319,3 +1346,11 @@ def export_markdown_report(scenario_id: str) -> str:
 
 if FRONTEND_DIST.exists():
     app.mount("/", StaticFiles(directory=str(FRONTEND_DIST), html=True), name="frontend")
+else:
+    @app.get("/")
+    def api_root() -> Dict[str, Any]:
+        return {
+            "service": "ORCI Spatial Neutron Dosimetry Lab API (Geant4 11.5.0 MT)",
+            "status": "online",
+            "endpoints": ["/api/health", "/api/scenarios", "/api/provenance", "/api/stageB/orci_room_15MV_g0"],
+        }

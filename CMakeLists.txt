@@ -10,8 +10,14 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# Locate Geant4 11.x with available UI and visualization drivers (Win32 OpenGL)
-find_package(Geant4 REQUIRED ui_all vis_all)
+option(ORCI_HEADLESS "Build batch-only headless binary without OpenGL/Qt UI (for Linux/Docker)" OFF)
+
+# Locate Geant4 11.x (batch-only when ORCI_HEADLESS=ON, UI+Vis locally)
+if(ORCI_HEADLESS)
+    find_package(Geant4 REQUIRED)
+else()
+    find_package(Geant4 REQUIRED ui_all vis_all)
+endif()
 include(${Geant4_USE_FILE})
 
 file(GLOB_RECURSE APP_SOURCES CONFIGURE_DEPENDS
@@ -22,6 +28,9 @@ file(GLOB_RECURSE APP_HEADERS CONFIGURE_DEPENDS
 )
 
 add_executable(orci_neutron main.cc ${APP_SOURCES} ${APP_HEADERS})
+if(ORCI_HEADLESS)
+    target_compile_definitions(orci_neutron PRIVATE ORCI_HEADLESS)
+endif()
 
 target_include_directories(orci_neutron PRIVATE
     "${PROJECT_SOURCE_DIR}/include"
