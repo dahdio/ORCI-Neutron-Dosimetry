@@ -1,9 +1,9 @@
-# Interactive Visualization Macro (Win32 OpenGL)
+# Interactive Visualization Macro (Native Win32 OpenGLStoredWin32 - Zero GL 0x500 Errors)
 /run/numberOfThreads 1
 /orci/physics/photoNuclearBias 500.0
 /run/initialize
 
-/vis/open OGL 900x700-0+0
+/vis/open OGLSWin32 900x700-0+0
 /vis/viewer/set/autoRefresh false
 /vis/verbose errors
 
@@ -21,8 +21,20 @@
 /vis/modeling/trajectories/drawByParticleID-0/set gamma green
 /vis/modeling/trajectories/drawByParticleID-0/set neutron blue
 
-/vis/scene/endOfEventAction accumulate 50
+/vis/scene/endOfEventAction accumulate 100
 /vis/viewer/set/autoRefresh true
 /vis/verbose warnings
+
+# Convenient 1-Click Top Menu Buttons for ORCI Beam Energies
+/gui/addMenu orci_beams ORCI_Beams
+/gui/addButton orci_beams "15 MV Photoneutrons (100 e-)" "/control/execute macros/gui_15MV.mac"
+/gui/addButton orci_beams "10 MV Intermediate (100 e-)" "/control/execute macros/gui_10MV.mac"
+/gui/addButton orci_beams "6 MV Negative Control (100 e-)" "/control/execute macros/gui_06MV.mac"
+
+/gui/addMenu display Display
+/gui/addButton display "Wireframe" "/vis/viewer/set/style wireframe"
+/gui/addButton display "Solid Surface" "/vis/viewer/set/style surface"
+/gui/addButton display "Zoom In" "/vis/viewer/zoom 1.4"
+/gui/addButton display "Zoom Out" "/vis/viewer/zoom 0.7"
 
 /run/beamOn 50
