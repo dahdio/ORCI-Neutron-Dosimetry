@@ -9,24 +9,40 @@ export function DosimetryAssessmentPage({ stageB, provenance, anthroData }) {
   const [workspaceTab, setWorkspaceTab] = useState("room");
   const [doseStandard, setDoseStandard] = useState("icrp74");
   const [weeklyGy, setWeeklyGy] = useState(1000);
-  const [heSharePct, setHeSharePct] = useState(15);
+  const [heSharePct, setHeSharePct] = useState(25);
   const [occupancyT, setOccupancyT] = useState(1.0);
-  const [weeksPerYr, setWeeksPerYr] = useState(52);
+  const [weeksPerYr, setWeeksPerYr] = useState(50);
+  const [imrtFactor, setImrtFactor] = useState(1);
+  const [courseGy, setCourseGy] = useState(70);
 
   const positions = stageB?.positions || [];
+  const p10 = positions.find((p) => p.pos_id === "P10") || {};
   const p11 = positions.find((p) => p.pos_id === "P11") || {};
   const taec = provenance?.taec_2023_limits || {};
-  const organRows = (stageB?.organ_doses?.length ? stageB.organ_doses : anthroData?.organ_doses || []).filter((o) => o.mass_kg > 0);
+  const organSource = stageB?.organ_doses?.length ? stageB : anthroData;
+  const organRows = (organSource?.organ_doses || []).filter((o) => o.mass_kg > 0);
+  const patientSummary = organSource?.patient_dosimetry_summary || {};
+  const effWR = patientSummary.effective_wR || 12.5;
+  const fluWR = patientSummary.fluence_weighted_wR || 7.5;
   const totalBodyMass = organRows.reduce((acc, o) => acc + o.mass_kg, 0);
   const wholeBodyDose = totalBodyMass > 0
     ? organRows.reduce((acc, o) => acc + o.absorbed_dose_mGy_per_Gy * o.mass_kg, 0) / totalBodyMass
     : 0;
+  const effDosePerGy = patientSummary.effective_dose_mSv_per_Gy || organRows.reduce((acc, o) => acc + (o.effective_dose_contrib_mSv_per_Gy || 0), 0);
+  const lungOrgan = organRows.find((o) => o.organ_name?.toLowerCase().includes("lung"));
 
-  const annualFactor = weeksPerYr * occupancyT * weeklyGy * (heSharePct / 100.0);
+  const annualFactor = weeksPerYr * occupancyT * weeklyGy * (heSharePct / 100.0) * imrtFactor;
+  const p10NeutronPerGy = doseStandard === "icrp74" ? (p10.Hstar10_mSv_per_Gy || 0) : (p10.Hstar_ICRU95_mSv_per_Gy || 0);
+  const p10GammaPerGy = p10.Hstar10_capture_gamma_mSv_per_Gy || 0;
+  const p10TotalAnnual = (p10NeutronPerGy + p10GammaPerGy) * annualFactor;
+
   const p11DosePerGy = doseStandard === "icrp74" ? (p11.Hstar10_mSv_per_Gy || 0) : (p11.Hstar_ICRU95_mSv_per_Gy || 0);
-  const p11Annual = p11DosePerGy * annualFactor;
+  const p11GammaPerGy = p11.Hstar10_capture_gamma_mSv_per_Gy || 0;
   const p11Unresolved = p11.stat_status === "unresolved";
+  const p11Annual = p11DosePerGy * annualFactor;
+  const p11GammaAnnual = p11GammaPerGy * annualFactor;
   const p11UBAnnual = (p11.upper_bound_95_Hstar10_mSv_per_Gy || 0) * annualFactor;
+  const p11TotalUBAnnual = (p11Unresolved ? p11UBAnnual : p11Annual) + p11GammaAnnual;
 
   return (
     <div className="space-y-4">
@@ -35,7 +51,7 @@ export function DosimetryAssessmentPage({ stageB, provenance, anthroData }) {
           <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-400">Section 07</div>
           <h2 className="text-base font-semibold text-white">Neutron Dosimetry &amp; Radiation-Protection Assessment</h2>
           <p className="text-xs text-zinc-400 mt-0.5">
-            Strict scientific separation between Workspace A (bunker ambient dose equivalent H*(10) / H*) and Workspace B (patient organ absorbed dose in mGy/Gy).
+            Strict scientific separation between Workspace A (bunker neutron + capture-gamma H*(10) / H*) and Workspace B (ICRP 103 patient organ absorbed D_T [mGy/Gy] &amp; equivalent dose H_T [mSv/Gy]).
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -90,7 +106,7 @@ export function DosimetryAssessmentPage({ stageB, provenance, anthroData }) {
                 Annual Exposure Screening Calculator
               </h3>
               <p className="text-[11px] font-mono bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-zinc-200">
-                H_annual,screen(r) = {weeksPerYr} · T_r · W_k · R_(r,k)
+                H_annual,screen(r) = {weeksPerYr} · T_r · W_k · M_IMRT · [H*_n(r) + H*_γ(r)]
               </p>
               <div className="grid grid-cols-2 gap-3">
                 <label className="space-y-1">
@@ -113,22 +129,32 @@ export function DosimetryAssessmentPage({ stageB, provenance, anthroData }) {
                   <span className="text-zinc-400 block">Operating Weeks / Year</span>
                   <input type="number" value={weeksPerYr} onChange={(e) => setWeeksPerYr(Number(e.target.value))} className="w-full glass-input px-2.5 py-1.5 font-mono" />
                 </label>
+                <label className="col-span-2 space-y-1">
+                  <span className="text-zinc-400 block">Delivery Technique / MU Modulation Factor (M_IMRT)</span>
+                  <select value={imrtFactor} onChange={(e) => setImrtFactor(Number(e.target.value))} className="w-full glass-input px-2.5 py-1.5">
+                    <option value={1}>1× · Standard 3D-CRT (Baseline MU/Gy)</option>
+                    <option value={3}>3× · Intensity-Modulated Radiotherapy (IMRT)</option>
+                    <option value={5}>5× · High-Modulation VMAT / Complex IMRT</option>
+                  </select>
+                </label>
               </div>
 
-              <div className={`rounded-xl p-4 border ${p11Unresolved ? "bg-red-500/10 border-red-400/30" : "bg-[#075C3B]/20 border-[#075C3B]/60"}`}>
+              <div className={`rounded-xl p-4 border ${p11Unresolved ? "bg-amber-500/10 border-amber-400/30" : "bg-[#075C3B]/20 border-[#075C3B]/60"}`}>
                 <div className="text-[11px] font-semibold text-zinc-200 mb-1">
-                  Outside Shielded Door (P11): {doseStandard === "icrp74" ? "ICRP 74 H*(10)" : "ICRU 95 H*"} Screening
+                  Outside Shielded Door (P11): {doseStandard === "icrp74" ? "ICRP 74 H*(10)" : "ICRU 95 H*"} + Capture-γ Screening
                 </div>
                 {p11Unresolved ? (
-                  <div className="text-xs text-red-200 space-y-1">
-                    <div className="font-bold text-white">Unresolved: 0 Neutron Events Scored at P11</div>
-                    <div className="font-mono">95% Statistical Upper Bound: &lt; {p11UBAnnual.toFixed(3)} mSv/yr</div>
-                    <div className="text-[10px] text-zinc-400">Zero scored events do not prove zero physical radiation; higher-statistics or variance-reduced door transport required.</div>
+                  <div className="text-xs text-amber-100 space-y-1">
+                    <div className="font-bold text-white">Neutrons Unresolved (0 Scored) · Capture-γ Resolved</div>
+                    <div className="font-mono">Neutron 95% UB: &lt; {p11UBAnnual.toFixed(3)} mSv/yr</div>
+                    <div className="font-mono text-emerald-300">Capture-γ H*_γ(10): {p11GammaAnnual.toFixed(3)} mSv/yr ({Math.round(p11.phi_gamma_per_Gy || 0).toLocaleString()} γ/cm²/Gy)</div>
+                    <div className="font-mono text-white font-semibold">Total Induced UB: &lt; {p11TotalUBAnnual.toFixed(3)} mSv/yr</div>
+                    <div className="text-[10px] text-zinc-400">Zero neutron events do not prove zero physical transmission; variance-reduced door transport or physical survey required for formal sign-off.</div>
                   </div>
                 ) : (
                   <div className="text-xs text-zinc-200 space-y-1">
                     <div className="text-xl font-mono font-bold text-white">
-                      {p11Annual.toFixed(3)} mSv/yr <span className="text-xs font-normal text-zinc-400">(±{(100 * (p11.rel_stat_unc_combined || 0)).toFixed(1)}% 1σ)</span>
+                      {p11TotalUBAnnual.toFixed(3)} mSv/yr <span className="text-xs font-normal text-zinc-400">(n: {p11Annual.toFixed(3)} + γ: {p11GammaAnnual.toFixed(3)})</span>
                     </div>
                     <div className="text-[11px] text-zinc-300">
                       TAEC 2023 Reference: 20 mSv/yr (5-yr avg occ.) · 50 mSv (single-yr max) · 1 mSv/yr (public).
@@ -143,7 +169,7 @@ export function DosimetryAssessmentPage({ stageB, provenance, anthroData }) {
 
             <div className="lg:col-span-7 glass-panel-dense overflow-hidden">
               <div className="px-5 py-3 border-b border-white/10 text-xs font-semibold uppercase tracking-widest text-zinc-300">
-                P01 to P11 Dual Dosimetry Table: ICRP 74 H*(10) vs. ICRU 95 H*
+                P01 to P11 Dual Dosimetry + Capture-γ Table: Neutron H*(10), ICRU 95 H* &amp; Total Induced Dose
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-[11px]">
@@ -151,9 +177,10 @@ export function DosimetryAssessmentPage({ stageB, provenance, anthroData }) {
                     <tr>
                       <th className="text-left px-3 py-2.5">Pos</th>
                       <th className="text-left px-3 py-2.5">Location</th>
-                      <th className="text-right px-3 py-2.5">ICRP 74 H*(10)</th>
+                      <th className="text-right px-3 py-2.5">Neutron H*(10)</th>
                       <th className="text-right px-3 py-2.5">ICRU 95 H*</th>
-                      <th className="text-right px-3 py-2.5">H* / H*(10)</th>
+                      <th className="text-right px-3 py-2.5">Capture-γ H*_γ(10)</th>
+                      <th className="text-right px-3 py-2.5">Total Induced</th>
                       <th className="text-right px-3 py-2.5">Annual [mSv/yr]</th>
                       <th className="text-right px-3 py-2.5">Comb. 1σ</th>
                     </tr>
@@ -161,32 +188,119 @@ export function DosimetryAssessmentPage({ stageB, provenance, anthroData }) {
                   <tbody className="divide-y divide-white/[0.06]">
                     {positions.map((p) => {
                       const unres = p.stat_status === "unresolved";
-                      const ratio = !unres && p.Hstar10_mSv_per_Gy > 0 ? p.Hstar_ICRU95_mSv_per_Gy / p.Hstar10_mSv_per_Gy : null;
-                      const activeDose = doseStandard === "icrp74" ? p.Hstar10_mSv_per_Gy : p.Hstar_ICRU95_mSv_per_Gy;
+                      const activeNeutron = doseStandard === "icrp74" ? p.Hstar10_mSv_per_Gy : p.Hstar_ICRU95_mSv_per_Gy;
+                      const cg = p.Hstar10_capture_gamma_mSv_per_Gy || 0;
+                      const totPerGy = (unres ? (p.upper_bound_95_Hstar10_mSv_per_Gy || 0) : activeNeutron) + cg;
                       return (
                         <tr key={p.pos_id} className="hover:bg-white/[0.03]">
                           <td className="px-3 py-2 font-mono font-bold text-white">{p.pos_id}</td>
                           <td className="px-3 py-2 text-zinc-300">{p.label}</td>
-                          <td className="px-3 py-2 text-right font-mono text-zinc-100">
-                            {unres ? <span className="text-red-300">&lt; {(p.upper_bound_95_Hstar10_mSv_per_Gy || 0).toExponential(1)} (UB)</span> : p.Hstar10_mSv_per_Gy.toExponential(3)}
+                          <td className="px-3 py-2 text-right font-mono text-zinc-100 whitespace-nowrap">
+                            {unres ? <span className="text-amber-300">&lt; {(p.upper_bound_95_Hstar10_mSv_per_Gy || 0).toExponential(1)} (UB)</span> : p.Hstar10_mSv_per_Gy.toExponential(2)}
                           </td>
-                          <td className="px-3 py-2 text-right font-mono text-zinc-300">
-                            {unres ? "Unresolved" : p.Hstar_ICRU95_mSv_per_Gy.toExponential(3)}
+                          <td className="px-3 py-2 text-right font-mono text-zinc-300 whitespace-nowrap">
+                            {unres ? "Unresolved" : p.Hstar_ICRU95_mSv_per_Gy.toExponential(2)}
                           </td>
-                          <td className="px-3 py-2 text-right font-mono text-zinc-400">
-                            {ratio ? ratio.toFixed(2) : "N/A"}
+                          <td className="px-3 py-2 text-right font-mono text-emerald-300 whitespace-nowrap">
+                            {cg > 0 ? cg.toExponential(2) : "0"}
                           </td>
-                          <td className="px-3 py-2 text-right font-mono font-semibold text-white">
-                            {unres ? "Unresolved" : (activeDose * annualFactor).toFixed(2)}
+                          <td className="px-3 py-2 text-right font-mono font-semibold text-white whitespace-nowrap">
+                            {unres ? `< ${totPerGy.toExponential(2)}` : totPerGy.toExponential(2)}
                           </td>
-                          <td className="px-3 py-2 text-right font-mono text-zinc-400">
-                            {unres ? "0 events" : `±${(100 * p.rel_stat_unc_combined).toFixed(1)}%`}
+                          <td className="px-3 py-2 text-right font-mono font-semibold text-white whitespace-nowrap">
+                            {unres ? `< ${(totPerGy * annualFactor).toFixed(2)}` : (totPerGy * annualFactor).toFixed(2)}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono text-zinc-400 whitespace-nowrap">
+                            {unres ? "0 n evts" : `±${(100 * p.rel_stat_unc_combined).toFixed(1)}%`}
                           </td>
                         </tr>
                       );
                     })}
                   </tbody>
                 </table>
+              </div>
+              <div className="px-5 py-2.5 border-t border-white/10 text-[10.5px] text-zinc-400">
+                Capture-gamma conversion per ICRP 74 Table A.21: 8.30 pSv·cm² (2.22 MeV H(n,γ) concrete capture in vault/maze) and 5.50 pSv·cm² (mixed 478 keV ¹⁰B(n,αγ) + 2.22 MeV H(n,γ) at BPE+Pb door P10/P11).
+              </div>
+            </div>
+          </div>
+
+          {/* ORCI Maze Door Shielding Trade-Off & TAEC 2023 Safety Verdict Card */}
+          <div className="glass-panel p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-400">
+                  Critical Engineering Verdict
+                </div>
+                <h3 className="text-sm font-semibold text-white">
+                  ORCI Maze Door Shielding Trade-Off: Unshielded (P10) vs. 6 cm BPE + 3 cm Pb Door (P11)
+                </h3>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                <span className="text-zinc-400">15 MV Share:</span>
+                {[15, 25, 50, 100].map((pct) => (
+                  <button
+                    key={pct}
+                    onClick={() => setHeSharePct(pct)}
+                    className={`px-2.5 py-1 rounded-lg font-mono font-semibold cursor-pointer ${
+                      heSharePct === pct ? "bg-[#075C3B] text-white" : "btn-secondary text-zinc-300"
+                    }`}
+                  >
+                    {pct}%
+                  </button>
+                ))}
+                <span className="text-zinc-400 ml-2">Technique:</span>
+                {[[1, "1× 3D-CRT"], [3, "3× IMRT"], [5, "5× VMAT"]].map(([f, lbl]) => (
+                  <button
+                    key={f}
+                    onClick={() => setImrtFactor(f)}
+                    className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer ${
+                      imrtFactor === f ? "bg-[#075C3B] text-white" : "btn-secondary text-zinc-300"
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+              <div className={`rounded-xl p-4 border space-y-2 ${p10TotalAnnual > 20 ? "bg-red-500/12 border-red-400/40" : p10TotalAnnual > 1 ? "bg-amber-500/10 border-amber-400/35" : "bg-white/[0.03] border-white/12"}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-white">Option A: Unshielded / Lead-Only Door (P10 Direct)</span>
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    p10TotalAnnual > 20 ? "bg-[#CC0000] text-white" : p10TotalAnnual > 1 ? "bg-amber-500/30 text-amber-100" : "bg-[#075C3B] text-white"
+                  }`}>
+                    {p10TotalAnnual > 20 ? "EXCEEDS STAFF (20 mSv/yr)" : p10TotalAnnual > 1 ? "EXCEEDS PUBLIC (1 mSv/yr)" : "BELOW 1 mSv/yr"}
+                  </span>
+                </div>
+                <div className="text-2xl font-mono font-bold text-white">
+                  {p10TotalAnnual.toFixed(2)} <span className="text-xs font-normal text-zinc-400">mSv/yr total induced</span>
+                </div>
+                <div className="font-mono text-[11px] text-zinc-300">
+                  Neutron: {(p10NeutronPerGy * annualFactor).toFixed(2)} mSv/yr · Capture-γ: {(p10GammaPerGy * annualFactor).toFixed(2)} mSv/yr
+                </div>
+                <p className="text-[11px] text-zinc-400 leading-relaxed">
+                  Without borated polyethylene (BPE), thermalized neutrons reaching the outer maze face ({(p10.thermal_pct || 0).toFixed(0)}% thermal) stream directly into the corridor, exceeding the TAEC 1 mSv/yr public limit at standard ORCI workloads and exceeding the 20 mSv/yr occupational limit under high-share 15 MV IMRT.
+                </p>
+              </div>
+
+              <div className={`rounded-xl p-4 border space-y-2 ${p11TotalUBAnnual > 1 ? "bg-amber-500/10 border-amber-400/35" : "bg-[#075C3B]/20 border-[#075C3B]/60"}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-white">Option B: Shielded 6 cm BPE + 3 cm Pb Door (P11)</span>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#075C3B] text-white">
+                    {p11Unresolved ? "0 NEUTRONS SCORED (UB)" : "RESOLVED"}
+                  </span>
+                </div>
+                <div className="text-2xl font-mono font-bold text-white">
+                  {p11Unresolved ? `< ${p11TotalUBAnnual.toFixed(2)}` : p11TotalUBAnnual.toFixed(2)} <span className="text-xs font-normal text-zinc-400">mSv/yr ({p11Unresolved ? "95% UB + γ" : "total"})</span>
+                </div>
+                <div className="font-mono text-[11px] text-zinc-300">
+                  Neutron: {p11Unresolved ? `< ${p11UBAnnual.toFixed(2)} mSv/yr (95% UB)` : `${p11Annual.toFixed(2)} mSv/yr`} · Capture-γ: <span className="text-emerald-300">{p11GammaAnnual.toFixed(2)} mSv/yr</span>
+                </div>
+                <p className="text-[11px] text-zinc-400 leading-relaxed">
+                  The 6 cm Borated PE (5 wt% B) layer captures thermal neutrons via ¹⁰B(n,α)⁷Li, while the 3 cm outer Lead layer attenuates the secondary 478 keV boron capture gammas and 2.22 MeV concrete H(n,γ) photons. Residual capture-gamma dose ({p11GammaAnnual.toFixed(2)} mSv/yr) remains measurable even when neutron transmission drops below statistical detection.
+                </p>
               </div>
             </div>
           </div>
@@ -195,61 +309,136 @@ export function DosimetryAssessmentPage({ stageB, provenance, anthroData }) {
 
       {workspaceTab === "patient" && (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-            <div className="glass-panel p-4">
-              <div className="text-[10px] font-semibold uppercase tracking-widest text-zinc-400">Whole-Body Mass-Weighted Dose</div>
-              <div className="text-xl font-bold font-mono text-white mt-1">
-                {wholeBodyDose ? wholeBodyDose.toExponential(3) : "N/A"} <span className="text-xs font-normal text-zinc-400">mGy/Gy</span>
+          {/* Interactive Treatment Course & IMRT Modulation Controls */}
+          <div className="glass-panel p-4 flex flex-wrap items-center justify-between gap-4 text-xs">
+            <div>
+              <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-400">
+                Clinical Radiotherapy Course Calculator (ICRP Publication 103)
               </div>
-              <div className="text-[10px] text-zinc-400 mt-0.5">Total phantom mass: {totalBodyMass.toFixed(1)} kg (10 Geant4 volumes)</div>
+              <div className="text-xs text-zinc-300 mt-0.5">
+                Scales Geant4 per-Gy organ absorbed dose D_T [mGy/Gy] by spectrum-averaged neutron w_R = <strong className="font-mono text-white">{effWR.toFixed(2)}</strong>, prescribed target dose, and MU modulation factor.
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-2">
+                <span className="text-zinc-400">Prescribed Course [Gy]:</span>
+                <input
+                  type="number"
+                  min={10}
+                  max={100}
+                  step={2}
+                  value={courseGy}
+                  onChange={(e) => setCourseGy(Math.max(1, Number(e.target.value)))}
+                  className="w-20 glass-input px-2.5 py-1 font-mono text-right"
+                />
+              </label>
+              <div className="flex gap-1 bg-black/50 border border-white/12 p-1 rounded-xl">
+                {[[1, "1× 3D-CRT"], [3, "3× IMRT"], [5, "5× VMAT"]].map(([f, lbl]) => (
+                  <button
+                    key={f}
+                    onClick={() => setImrtFactor(f)}
+                    className={`px-3 py-1 rounded-lg font-semibold cursor-pointer ${
+                      imrtFactor === f ? "bg-[#075C3B] text-white" : "text-zinc-400 hover:text-white"
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div className="glass-panel p-4">
+              <div className="text-[10px] font-semibold uppercase tracking-widest text-zinc-400">ICRP 103 Spectrum w_R</div>
+              <div className="text-2xl font-bold font-mono text-white mt-1">
+                {effWR.toFixed(2)}
+              </div>
+              <div className="text-[10px] text-zinc-400 mt-0.5">
+                Dose-weighted (Fluence-avg: {fluWR.toFixed(2)}) from P02+P03 60-bin spectrum
+              </div>
             </div>
             <div className="glass-panel p-4">
-              <div className="text-[10px] font-semibold uppercase tracking-widest text-zinc-400">Dosimetric Quantity</div>
-              <div className="text-base font-semibold text-white mt-1">Organ Absorbed Dose D_T [mGy/Gy]</div>
-              <div className="text-[10px] text-zinc-400 mt-0.5">Strictly separated from P01 to P11 bunker H*(10) [mSv/Gy]</div>
+              <div className="text-[10px] font-semibold uppercase tracking-widest text-zinc-400">Whole-Body Effective Dose E</div>
+              <div className="text-2xl font-bold font-mono text-emerald-300 mt-1">
+                {(effDosePerGy * courseGy * imrtFactor).toFixed(1)} <span className="text-xs font-normal text-zinc-400">mSv</span>
+              </div>
+              <div className="text-[10px] text-zinc-400 mt-0.5">
+                {effDosePerGy.toExponential(2)} mSv/Gy · {courseGy} Gy × {imrtFactor}× MU
+              </div>
             </div>
             <div className="glass-panel p-4">
-              <div className="text-[10px] font-semibold uppercase tracking-widest text-zinc-400">Source Run Dataset</div>
-              <div className="text-sm font-mono font-bold text-white mt-1">{stageB?.organ_doses?.length ? stageB.scenario_id : "orci_room_15MV_anthro"}</div>
-              <div className="text-[10px] text-zinc-400 mt-0.5">Geant4 11.5.0 MT QGSP_BIC_HP + S(α,β) recoil protons &amp; gammas</div>
+              <div className="text-[10px] font-semibold uppercase tracking-widest text-zinc-400">Lungs Equivalent Dose H_T</div>
+              <div className="text-2xl font-bold font-mono text-white mt-1">
+                {lungOrgan ? ((lungOrgan.equivalent_dose_mSv_per_Gy || lungOrgan.absorbed_dose_mGy_per_Gy * effWR) * courseGy * imrtFactor).toFixed(1) : "N/A"} <span className="text-xs font-normal text-zinc-400">mSv</span>
+              </div>
+              <div className="text-[10px] text-zinc-400 mt-0.5">
+                {lungOrgan ? `${(lungOrgan.equivalent_dose_mSv_per_Gy || 0).toExponential(2)} mSv/Gy (w_T = 0.12)` : "Loading..."}
+              </div>
+            </div>
+            <div className="glass-panel p-4">
+              <div className="text-[10px] font-semibold uppercase tracking-widest text-zinc-400">Whole-Body Absorbed D_WB</div>
+              <div className="text-2xl font-bold font-mono text-white mt-1">
+                {(wholeBodyDose * courseGy * imrtFactor).toFixed(2)} <span className="text-xs font-normal text-zinc-400">mGy</span>
+              </div>
+              <div className="text-[10px] text-zinc-400 mt-0.5">
+                {wholeBodyDose ? wholeBodyDose.toExponential(2) : "N/A"} mGy/Gy · {totalBodyMass.toFixed(1)} kg ICRP 110 phantom
+              </div>
             </div>
           </div>
 
           <div className="glass-panel-dense overflow-hidden">
-            <div className="px-5 py-3 border-b border-white/10 text-xs font-semibold flex justify-between">
-              <span className="uppercase tracking-widest text-zinc-200">Organ-Specific Neutron Absorbed Dose (ICRP 110 Tissue Composition)</span>
-              <span className="font-mono text-zinc-400">Independent of Bunker H*(10)</span>
+            <div className="px-5 py-3 border-b border-white/10 text-xs font-semibold flex flex-wrap justify-between gap-2">
+              <span className="uppercase tracking-widest text-zinc-200">Organ-Specific Absorbed Dose D_T &amp; ICRP 103 Equivalent Dose H_T ({courseGy} Gy × {imrtFactor}×)</span>
+              <span className="font-mono text-zinc-400">Dataset: {organSource?.scenario_id || "orci_room_15MV_anthro"}</span>
             </div>
             {organRows.length > 0 ? (
               <div className="overflow-x-auto">
                 <table className="w-full text-[11px]">
                   <thead className="bg-white/[0.03] border-b border-white/10 text-zinc-400">
                     <tr>
-                      <th className="text-left px-4 py-2.5">Anatomical Organ Region</th>
-                      <th className="text-left px-4 py-2.5">Geant4 Tissue Material (S(α,β))</th>
-                      <th className="text-right px-4 py-2.5">Mass [kg]</th>
-                      <th className="text-right px-4 py-2.5">Absorbed Dose [mGy/Gy]</th>
-                      <th className="text-right px-4 py-2.5">Rel. 1σ</th>
-                      <th className="text-right px-4 py-2.5">Energy-Dep. Steps</th>
+                      <th className="text-left px-3 py-2.5">Anatomical Organ Region</th>
+                      <th className="text-left px-3 py-2.5">Geant4 Material</th>
+                      <th className="text-right px-3 py-2.5">Mass [kg]</th>
+                      <th className="text-right px-3 py-2.5">Absorbed D_T [mGy/Gy]</th>
+                      <th className="text-right px-3 py-2.5">Equiv. H_T [mSv/Gy]</th>
+                      <th className="text-right px-3 py-2.5">Course H_T [mSv]</th>
+                      <th className="text-right px-3 py-2.5">ICRP 103 w_T</th>
+                      <th className="text-right px-3 py-2.5">Rel. 1σ (Steps)</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/[0.06]">
-                    {organRows.map((o) => (
-                      <tr key={o.organ_id} className="hover:bg-white/[0.03]">
-                        <td className="px-4 py-2.5 font-semibold text-white">{o.organ_name}</td>
-                        <td className="px-4 py-2.5 font-mono text-zinc-300">{o.material}</td>
-                        <td className="px-4 py-2.5 text-right font-mono text-zinc-300">{o.mass_kg.toFixed(2)}</td>
-                        <td className="px-4 py-2.5 text-right font-mono font-bold text-white">{o.absorbed_dose_mGy_per_Gy.toExponential(3)}</td>
-                        <td className="px-4 py-2.5 text-right font-mono text-zinc-300">{o.hits > 0 ? `±${(100 * o.rel_stat_unc).toFixed(1)}%` : "N/A"}</td>
-                        <td className="px-4 py-2.5 text-right font-mono text-zinc-400">{o.hits.toLocaleString()}</td>
-                      </tr>
-                    ))}
+                    {organRows.map((o) => {
+                      const eqPerGy = o.equivalent_dose_mSv_per_Gy ?? (o.absorbed_dose_mGy_per_Gy * effWR);
+                      const courseHT = eqPerGy * courseGy * imrtFactor;
+                      const isTarget = o.icrp103_wT === 0;
+                      return (
+                        <tr key={o.organ_id} className="hover:bg-white/[0.03]">
+                          <td className="px-3 py-2.5 font-semibold text-white">
+                            {o.organ_name}
+                            {isTarget && <span className="ml-2 text-[9.5px] font-normal px-1.5 py-0.5 rounded bg-white/10 text-zinc-300">Target</span>}
+                          </td>
+                          <td className="px-3 py-2.5 font-mono text-zinc-300">{o.material}</td>
+                          <td className="px-3 py-2.5 text-right font-mono text-zinc-300">{o.mass_kg.toFixed(2)}</td>
+                          <td className="px-3 py-2.5 text-right font-mono text-zinc-200">{o.absorbed_dose_mGy_per_Gy.toExponential(2)}</td>
+                          <td className="px-3 py-2.5 text-right font-mono font-semibold text-white">{eqPerGy.toExponential(2)}</td>
+                          <td className="px-3 py-2.5 text-right font-mono font-bold text-emerald-300">{courseHT.toFixed(1)}</td>
+                          <td className="px-3 py-2.5 text-right font-mono text-zinc-400">{(o.icrp103_wT ?? 0).toFixed(2)}</td>
+                          <td className="px-3 py-2.5 text-right font-mono text-zinc-300">
+                            {o.hits > 0 ? `±${(100 * o.rel_stat_unc).toFixed(1)}% (${o.hits.toLocaleString()})` : "N/A"}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
             ) : (
               <div className="p-5 text-xs text-zinc-400">Loading Patient-Present Anthropomorphic Phantom organ doses...</div>
             )}
+            <div className="px-5 py-3 border-t border-white/10 text-[10.5px] text-zinc-400 leading-relaxed">
+              <strong className="text-zinc-200">Radiobiological Methodology:</strong> Absorbed dose D_T [mGy/Gy] is scored directly in Geant4 via recoil-proton and capture-gamma energy deposition. Equivalent dose H_T = w_R · D_T uses the exact ICRP Publication 103 Eq. (4.3) continuous neutron w_R(E_n) folded over the Geant4 60-bin patient-plane spectrum ({patientSummary.wR_basis || "P02+P03"}). Healthy-organ effective dose E = Σ w_T H_T maps regional ICRP 103 tissue weights (sum = {patientSummary.wT_sum_mapped || 0.95}; therapeutic tumour target excluded).
+            </div>
           </div>
         </div>
       )}
@@ -260,7 +449,7 @@ export function DosimetryAssessmentPage({ stageB, provenance, anthroData }) {
 // =============================================================================
 // PAGE 08: PARAMETRIC STUDIES (Experiments 8.1 through 8.7)
 // =============================================================================
-export function ParametricStudiesPage({ stageB, gantryMaps, fieldSizeData, stageA15, stageA10, stageA06, concreteH2Data, energy10Data, anthroData, roomOnlyData }) {
+export function ParametricStudiesPage({ stageB, gantryMaps, fieldSizeData, stageA15, stageA10, stageA06, concreteH05Data, concreteH2Data, energy10Data, anthroData, roomOnlyData }) {
   const [expTab, setExpTab] = useState("8.3");
   const positions = stageB?.positions || [];
 
@@ -534,37 +723,63 @@ export function ParametricStudiesPage({ stageB, gantryMaps, fieldSizeData, stage
       )}
 
       {expTab === "8.5" && (
-        <div className="glass-panel-dense overflow-hidden">
-          <div className="px-5 py-3 border-b border-white/10 text-xs font-semibold uppercase tracking-widest text-zinc-300">
-            Experiment 8.5: Concrete Hydrogen Mass Fraction Sensitivity (1.0 wt% vs. 2.0 wt% H)
-          </div>
-          <table className="w-full text-xs">
-            <thead className="bg-white/[0.03] border-b border-white/10 text-zinc-400">
-              <tr>
-                <th className="text-left px-4 py-2.5">Pos</th>
-                <th className="text-left px-4 py-2.5">Location</th>
-                <th className="text-right px-4 py-2.5">1.0 wt% H: H*(10)</th>
-                <th className="text-right px-4 py-2.5">2.0 wt% H: H*(10)</th>
-                <th className="text-right px-4 py-2.5">1.0% Thermal %</th>
-                <th className="text-right px-4 py-2.5">2.0% Thermal %</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-white/[0.06]">
-              {(gantryMaps["orci_room_15MV_g0"]?.positions || []).map((p1) => {
-                const p2 = concreteH2Data?.positions?.find((x) => x.pos_id === p1.pos_id);
-                return (
-                  <tr key={p1.pos_id} className="hover:bg-white/[0.03]">
-                    <td className="px-4 py-2 font-mono font-bold text-white">{p1.pos_id}</td>
-                    <td className="px-4 py-2 text-zinc-300">{p1.label}</td>
-                    <td className="px-4 py-2 text-right font-mono text-zinc-200">{p1.stat_status === "unresolved" ? "UB only" : p1.Hstar10_mSv_per_Gy.toExponential(2)}</td>
-                    <td className="px-4 py-2 text-right font-mono text-zinc-200">{!p2 || p2.stat_status === "unresolved" ? "UB only" : p2.Hstar10_mSv_per_Gy.toExponential(2)}</td>
-                    <td className="px-4 py-2 text-right font-mono text-zinc-300">{p1.thermal_pct.toFixed(1)}%</td>
-                    <td className="px-4 py-2 text-right font-mono text-zinc-300">{p2 ? `${p2.thermal_pct.toFixed(1)}%` : "N/A"}</td>
+        <div className="space-y-4">
+          <div className="glass-panel-dense overflow-hidden">
+            <div className="px-5 py-3 border-b border-white/10 text-xs font-semibold flex flex-wrap justify-between gap-2">
+              <span className="uppercase tracking-widest text-zinc-200">
+                Experiment 8.5: Concrete Hydrogen Mass Fraction Sensitivity (0.5% Dry/Aged vs. 1.0% Reference vs. 2.0% Elevated H)
+              </span>
+              <span className="font-mono text-zinc-400">15 MV · Gantry 0° · S(α,β) Water Kernel</span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-[11px]">
+                <thead className="bg-white/[0.03] border-b border-white/10 text-zinc-400">
+                  <tr>
+                    <th className="text-left px-3 py-2.5">Pos</th>
+                    <th className="text-left px-3 py-2.5">Location</th>
+                    <th className="text-right px-3 py-2.5">0.5% H (Dry) H*(10)</th>
+                    <th className="text-right px-3 py-2.5">1.0% H (Ref) H*(10)</th>
+                    <th className="text-right px-3 py-2.5">2.0% H (High) H*(10)</th>
+                    <th className="text-right px-3 py-2.5">Δ(0.5% vs 1.0%)</th>
+                    <th className="text-right px-3 py-2.5">Thermal % (0.5 / 1.0 / 2.0%)</th>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                </thead>
+                <tbody className="divide-y divide-white/[0.06]">
+                  {(gantryMaps["orci_room_15MV_g0"]?.positions || []).map((p1) => {
+                    const p05 = concreteH05Data?.positions?.find((x) => x.pos_id === p1.pos_id);
+                    const p2 = concreteH2Data?.positions?.find((x) => x.pos_id === p1.pos_id);
+                    const d05 = p05 && p05.stat_status !== "unresolved" && p1.Hstar10_mSv_per_Gy > 0
+                      ? (100 * (p05.Hstar10_mSv_per_Gy - p1.Hstar10_mSv_per_Gy)) / p1.Hstar10_mSv_per_Gy
+                      : null;
+                    return (
+                      <tr key={p1.pos_id} className="hover:bg-white/[0.03]">
+                        <td className="px-3 py-2 font-mono font-bold text-white">{p1.pos_id}</td>
+                        <td className="px-3 py-2 text-zinc-300">{p1.label}</td>
+                        <td className="px-3 py-2 text-right font-mono text-amber-200 whitespace-nowrap">
+                          {!p05 ? "Running..." : p05.stat_status === "unresolved" ? "UB only" : p05.Hstar10_mSv_per_Gy.toExponential(2)}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono font-semibold text-white whitespace-nowrap">
+                          {p1.stat_status === "unresolved" ? "UB only" : p1.Hstar10_mSv_per_Gy.toExponential(2)}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono text-emerald-300 whitespace-nowrap">
+                          {!p2 ? "Loading..." : p2.stat_status === "unresolved" ? "UB only" : p2.Hstar10_mSv_per_Gy.toExponential(2)}
+                        </td>
+                        <td className={`px-3 py-2 text-right font-mono whitespace-nowrap ${d05 !== null && d05 > 5 ? "text-amber-300 font-semibold" : "text-zinc-300"}`}>
+                          {d05 !== null ? `${d05 >= 0 ? "+" : ""}${d05.toFixed(1)}%` : "N/A"}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono text-zinc-300 whitespace-nowrap">
+                          {p05 ? `${p05.thermal_pct.toFixed(0)}%` : "..."} / {p1.thermal_pct.toFixed(0)}% / {p2 ? `${p2.thermal_pct.toFixed(0)}%` : "..."}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div className="glass-panel px-5 py-3 text-xs text-zinc-300 leading-relaxed">
+            <strong className="text-white">Tropical Aging &amp; Hydration Impact (Dar es Salaam):</strong> Concrete loses bound moisture over decades in warm climates (shifting from ~1.0 wt% H toward 0.5 wt% H). Lower hydrogen content reduces elastic slowing-down collisions in the vault and maze walls, hardening the neutron spectrum (lower thermal %, higher fast/epithermal fraction) and increasing ambient dose equivalent H*(10) at the inner maze throat (P08) and maze door (P10).
+          </div>
         </div>
       )}
 

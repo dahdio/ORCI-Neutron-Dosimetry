@@ -793,6 +793,7 @@ export function SpatialResultsPage({ stageB }) {
                     <th className="text-left px-3 py-2.5">Pos</th>
                     <th className="text-left px-3 py-2.5">Location (XYZ cm, R)</th>
                     <th className="text-right px-3 py-2.5">Φ [n/cm²/Gy]</th>
+                    <th className="text-right px-3 py-2.5">Capture-γ H*_γ(10)</th>
                     <th className="text-right px-3 py-2.5">Ē [MeV]</th>
                     <th className="text-right px-3 py-2.5">Uncol / R-Scat</th>
                     <th className="text-right px-3 py-2.5">Th / Epi / Fast</th>
@@ -817,6 +818,10 @@ export function SpatialResultsPage({ stageB }) {
                         ) : (
                           p.phi_total_per_Gy.toExponential(2)
                         )}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap">
+                        <div className="text-zinc-200">{(p.Hstar10_capture_gamma_mSv_per_Gy || 0) > 0 ? `${p.Hstar10_capture_gamma_mSv_per_Gy.toExponential(2)}` : "0"}</div>
+                        <div className="text-[9.5px] text-zinc-500">{Math.round(p.phi_gamma_per_Gy || 0).toLocaleString()} γ/cm²</div>
                       </td>
                       <td className="px-3 py-2.5 text-right font-mono text-zinc-300">
                         {p.stat_status === "unresolved" ? "N/A" : p.mean_energy_MeV.toFixed(3)}

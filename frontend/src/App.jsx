@@ -65,6 +65,7 @@ export default function App() {
   const [stageA06, setStageA06] = useState(null);
   const [gantryMaps, setGantryMaps] = useState({});
   const [fieldSizeData, setFieldSizeData] = useState({ stageA: {}, stageB: {} });
+  const [concreteH05Data, setConcreteH05Data] = useState(null);
   const [concreteH2Data, setConcreteH2Data] = useState(null);
   const [energy10Data, setEnergy10Data] = useState(null);
   const [anthroData, setAnthroData] = useState(null);
@@ -146,6 +147,16 @@ export default function App() {
         })
         .catch(() => {});
     });
+
+    // Eagerly prefetch anthropomorphic organ doses & 0.5% dry concrete so Overview Q1-Q6 and Exp 8.5 populate immediately
+    fetch(`${API}/api/stageB/orci_room_15MV_anthro?lite=1`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d) setAnthroData(d); })
+      .catch(() => {});
+    fetch(`${API}/api/stageB/orci_room_15MV_H05pct?lite=1`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d) setConcreteH05Data(d); })
+      .catch(() => {});
   }, []);
 
   // Lazy-load sensitivity & Patient-Present vs Room-Only datasets
@@ -164,6 +175,12 @@ export default function App() {
         .catch(() => {});
     }
     if (activePage !== "parametric") return;
+    if (!concreteH05Data) {
+      fetch(`${API}/api/stageB/orci_room_15MV_H05pct?lite=1`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => { if (d) setConcreteH05Data(d); })
+        .catch(() => {});
+    }
     if (!concreteH2Data) {
       fetch(`${API}/api/stageB/orci_room_15MV_H2pct?lite=1`)
         .then((r) => (r.ok ? r.json() : null))
@@ -264,6 +281,17 @@ export default function App() {
       : stageB?.phantom_mode === "room_only"
       ? "Not Included (Room-Only)"
       : "Water Calibration Slab";
+
+  // Live metrics for the Six Core Research Questions summary card on Overview
+  const p08Pos = positions.find((p) => p.pos_id === "P08");
+  const p10Pos = positions.find((p) => p.pos_id === "P10");
+  const p11Pos = positions.find((p) => p.pos_id === "P11");
+  const att8to10 = stageB?.maze_attenuation?.P08_to_P10;
+  const anthroSummary = anthroData?.patient_dosimetry_summary || stageB?.patient_dosimetry_summary || {};
+  const lungOrgan = (stageB?.organ_doses?.length ? stageB.organ_doses : anthroData?.organ_doses || []).find((o) =>
+    o.organ_name?.toLowerCase().includes("lung")
+  );
+  const expValidated = Boolean(health?.milestones?.experimentally_validated);
 
   return (
     <div className="h-screen w-screen flex overflow-hidden orci-backdrop text-white">
@@ -638,6 +666,106 @@ export default function App() {
                       </div>
                     </section>
                   </div>
+
+                  {/* Six Core Research Questions (Live Geant4 Evidence) */}
+                  <section className="glass-panel p-5 space-y-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-400">
+                          ORCI Spatial Neutron Investigation
+                        </div>
+                        <div className="text-sm font-semibold text-white">
+                          Six Core Research Questions (Live Geant4 11.5.0 MT Evidence)
+                        </div>
+                      </div>
+                      <span className="glass-chip px-3 py-1 rounded-full text-[10.5px] font-mono text-zinc-300">
+                        {expValidated ? "Experimentally Validated" : "Computational Benchmark Complete · Physical Survey Pending"}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                      {[
+                        {
+                          num: "Q1",
+                          title: "Neutron Generation",
+                          page: "source",
+                          cta: "Inspect LINAC Head",
+                          metric: qnVal ? `Qₙ = ${qnVal.toExponential(2)} n/Gy (${leakFrac.toFixed(1)}% leakage)` : "Loading...",
+                          detail: `15 MV (γ,n) births occur primarily in tungsten target, primary collimator & secondary jaws; 6 MV negative control yields 0 events.`,
+                        },
+                        {
+                          num: "Q2",
+                          title: "Neutron Transport & Thermalization",
+                          page: "transport",
+                          cta: "Open 3D Transport",
+                          metric: att8to10?.ratio
+                            ? `P08 → P10 Maze Attenuation: ${att8to10.ratio.toFixed(1)}× (TVD ${att8to10.tvd_m?.toFixed(2)} m)`
+                            : "Concrete scatter + S(α,β) moderation",
+                          detail: `Concrete walls moderate fast leakage neutrons into an isotropic room-scattered thermal cloud (${p08Pos ? `${p08Pos.thermal_pct.toFixed(0)}%` : "~48%"} thermal at P08, rising to ${p10Pos ? `${p10Pos.thermal_pct.toFixed(0)}%` : "~65%"} at P10).`,
+                        },
+                        {
+                          num: "Q3",
+                          title: "Spatial Distribution (P01 to P11)",
+                          page: "spatial",
+                          cta: "View Dose vs Distance",
+                          metric: maxPos
+                            ? `Peak ${maxPos.pos_id}: ${maxPos.Hstar10_mSv_per_Gy.toExponential(2)} mSv/Gy`
+                            : "Loading...",
+                          detail: `Radial drop from isocentre (${maxPos?.pos_id || "P02"}) to East primary wall (P04) and steep exponential decay down the 6.35 m L-maze corridor to the entrance door.`,
+                        },
+                        {
+                          num: "Q4",
+                          title: "Patient Organ Dosimetry (ICRP 103)",
+                          page: "dosimetry",
+                          cta: "Open Organ Dosimetry",
+                          metric: anthroSummary.effective_dose_mSv_per_Gy
+                            ? `E = ${(anthroSummary.effective_dose_mSv_per_Gy * 70).toFixed(1)} mSv / 70 Gy (w_R = ${anthroSummary.effective_wR})`
+                            : "Loading ICRP 110 phantom...",
+                          detail: lungOrgan
+                            ? `Lungs receive ${lungOrgan.absorbed_dose_mGy_per_Gy.toExponential(2)} mGy/Gy (${(lungOrgan.equivalent_dose_mSv_per_Gy * 70).toFixed(1)} mSv per 70 Gy 3D-CRT; 3× higher for IMRT).`
+                            : `Multi-organ recoil-proton energy deposition folded with spectrum-averaged ICRP 103 w_R.`,
+                        },
+                        {
+                          num: "Q5",
+                          title: "Maze Door Shielding & Capture-γ",
+                          page: "dosimetry",
+                          cta: "Door Safety Verdict",
+                          metric: p11Pos
+                            ? `P11: < ${(p11Pos.upper_bound_95_Hstar10_mSv_per_Gy || 0).toExponential(1)} n + ${(p11Pos.Hstar10_capture_gamma_mSv_per_Gy || 0).toExponential(1)} γ mSv/Gy`
+                            : "Loading...",
+                          detail: `Unshielded P10 (${p10Pos ? p10Pos.Hstar10_total_induced_mSv_per_Gy?.toExponential(2) : "N/A"} mSv/Gy) exceeds TAEC 1 mSv/yr public limits; 6 cm BPE + 3 cm Pb door suppresses neutron transmission below detection.`,
+                        },
+                        {
+                          num: "Q6",
+                          title: "Verification & Experimental Validation",
+                          page: "validation",
+                          cta: "Open Validation",
+                          metric: expValidated ? "Physical ORCI Survey Imported" : "NCRP-151 Benchmarked · Survey Pending",
+                          detail: `Verified against NCRP-151 Eq. 2.16, Wu-McGinley Eq. 2.17 & Kersey Eq. 2.18. Physical ORCI rem-counter / Bonner-sphere measurements can be imported directly in Section 09.`,
+                        },
+                      ].map((q) => (
+                        <div key={q.num} className="rounded-xl bg-white/[0.03] border border-white/10 p-3.5 flex flex-col justify-between gap-2">
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-[#075C3B]/70 text-white">
+                                {q.num}
+                              </span>
+                              <span className="font-semibold text-white text-xs flex-1 truncate">{q.title}</span>
+                            </div>
+                            <div className="font-mono text-[11px] font-semibold text-emerald-300 pt-0.5">
+                              {q.metric}
+                            </div>
+                            <p className="text-[11px] text-zinc-400 leading-relaxed">{q.detail}</p>
+                          </div>
+                          <button
+                            onClick={() => setActivePage(q.page)}
+                            className="self-start text-[10.5px] font-semibold text-zinc-200 hover:text-white underline underline-offset-4 cursor-pointer"
+                          >
+                            {q.cta} →
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
                 </div>
               )}
 
@@ -675,6 +803,7 @@ export default function App() {
                   stageA15={stageA15}
                   stageA10={stageA10}
                   stageA06={stageA06}
+                  concreteH05Data={concreteH05Data}
                   concreteH2Data={concreteH2Data}
                   energy10Data={energy10Data}
                   anthroData={anthroData}

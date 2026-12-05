@@ -1,0 +1,19 @@
+{
+  "geant4_version": "11.5.0 MT",
+  "physics_list": "QGSP_BIC_HP + G4EmStandardPhysics_option4 + G4ThermalNeutrons S(alpha,beta)",
+  "nuclear_data": "G4NDL4.7.1 + G4PARTICLEXS4.2 + PhotonEvaporation6.1.2 + RadioactiveDecay6.1.4",
+  "run_timestamp_utc": "2026-12-05T09:30:57Z",
+  "run_mode": "Development",
+  "phantom_mode": "anthro",
+  "phase_space_source": "output/neutron_spectra/vitalbeam_15MV_fs00",
+  "n_stageB_histories": 30000,
+  "n_stageA_primary_electrons": 100000,
+  "n_stageA_phsp_records": 1813,
+  "stageA_total_leaked_weight": 3.800860e+01,
+  "stageA_source_rel_unc": 0.0767,
+  "stageA_iso_dose_Gy_per_e": 1.437455e-15,
+  "gantry_angle_deg": 0.00,
+  "concrete_hydrogen_mass_fraction": 0.0100,
+  "icrp74_and_icru95_scored_in_geant4": true,
+  "geometry_status": "baseline_estimate_pending_ORCI_TAEC_drawings"
+}

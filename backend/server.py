@@ -60,6 +60,7 @@ KNOWN_LABELS = {
     "orci_room_15MV_fs00": "15 MV: Field Size 0×0 cm² (Closed Jaws / IMRT Leakage Worst Case)",
     "orci_room_15MV_fs05": "15 MV: Field Size 5×5 cm² (Small Stereotactic / Boost Field)",
     "orci_room_15MV_fs20": "15 MV: Field Size 20×20 cm² (Large Pelvic Clinical Field)",
+    "orci_room_15MV_H05pct": "15 MV: Dry / Aged Concrete Sensitivity (0.5 wt% H)",
     "orci_room_15MV_H2pct": "15 MV: Concrete Hydrogen Sensitivity (2.0 wt% H)",
     "orci_room_10MV_g0": "10 MV: Gantry 0° (Intermediate Photon Energy, High-Stats Source)",
     "orci_room_15MV_anthro": "15 MV: Patient-Present Anthropomorphic Phantom (Gantry 0°)",
@@ -120,6 +121,7 @@ FACILITY_PARAMETERS = [
     {"category": "Bunker", "parameter": "Single-bend L-maze geometry", "value": "2.0 m wide × 6.2 m corridor (d₂ = 6.35 m), 1.1 m baffle", "status": "Assumed", "source": "NCRP-151 / IAEA SRS-47 baseline: pending ORCI bunker blueprint"},
     {"category": "Bunker", "parameter": "Maze entrance door", "value": "6 cm Borated PE (5 wt% B) + 3 cm Lead (Pb)", "status": "Assumed", "source": "Standard 15 MV neutron-shielded door design: pending ORCI verification"},
     {"category": "Materials", "parameter": "Baseline Portland concrete hydrogen fraction", "value": "1.0 wt% H (ρ = 2.35 g/cm³)", "status": "Reference", "source": "NCRP-151 / NIST Portland concrete (note: H wt% ≠ free moisture wt%)"},
+    {"category": "Materials", "parameter": "Dry / aged tropical concrete sensitivity", "value": "0.5 wt% H (ρ = 2.35 g/cm³)", "status": "Hypothetical", "source": "Parametric dehydration scenario representing aged Dar es Salaam concrete walls"},
     {"category": "Materials", "parameter": "Elevated hydrogen concrete sensitivity", "value": "2.0 wt% H (ρ = 2.35 g/cm³)", "status": "Hypothetical", "source": "Parametric sensitivity scenario for thermalization/moderation study"},
     {"category": "Clinical", "parameter": "Reference weekly photon workload", "value": "1,000 Gy/week (15% high-energy share default)", "status": "Assumed", "source": "Illustrative screening input: replace with ORCI clinical logbook workload"},
     {"category": "Regulatory", "parameter": "Tanzanian dose limits (TAEC 2023)", "value": "20 mSv/yr (5-yr avg, 50 mSv max single yr) occ.; 1 mSv/yr public", "status": "Verified", "source": "Atomic Energy (Protection From Ionizing and Non-Ionizing Radiation) Regulations, 2023, Second Schedule"},
@@ -404,6 +406,72 @@ def compute_icru95_from_spectrum(bins: List[Dict[str, Any]], phi_dlnE: List[floa
     return total_pSv * 1e-9
 
 
+def icrp103_neutron_wR(e_mev: float) -> float:
+    """Exact ICRP Publication 103 Eq. (4.3) continuous neutron radiation weighting factor w_R(E_n)."""
+    e = max(1.0e-9, float(e_mev))
+    if e < 1.0:
+        return 2.5 + 18.2 * math.exp(-((math.log(e)) ** 2) / 6.0)
+    if e <= 50.0:
+        return 5.0 + 17.0 * math.exp(-((math.log(2.0 * e)) ** 2) / 6.0)
+    return 2.5 + 3.25 * math.exp(-((math.log(0.04 * e)) ** 2) / 6.0)
+
+
+def compute_icrp103_spectrum_wR(spectra: Dict[str, Any], pos_ids: tuple = ("P02", "P03")) -> Dict[str, Any]:
+    """
+    Compute spectrum-averaged ICRP 103 neutron w_R directly from the Geant4 60-bin
+    patient-plane neutron spectrum (P02 / P03):
+      - dose_weighted_wR = sum(phi_i * h*(10,E_i)) / sum(phi_i * h*(10,E_i) / w_R(E_i))
+      - fluence_weighted_wR = sum(phi_i * w_R(E_i)) / sum(phi_i)
+    """
+    bins = spectra.get("bins", [])
+    by_pos = spectra.get("by_position", {})
+    active_ids = [pid for pid in pos_ids if by_pos.get(pid)]
+    if not bins or not active_ids:
+        return {
+            "effective_wR": 12.5,
+            "fluence_weighted_wR": 7.5,
+            "wR_basis": "Fallback ICRP 103 reference (spectrum unavailable)",
+            "positions_used": [],
+        }
+
+    num_h = 0.0
+    den_d = 0.0
+    num_phi_wr = 0.0
+    den_phi = 0.0
+    for pid in active_ids:
+        spec_vals = by_pos[pid]
+        for b, val in zip(bins, spec_vals):
+            phi_i = float(val) * float(b["dlnE"])
+            if phi_i <= 0.0:
+                continue
+            e_mid = float(b["e_mid_MeV"])
+            wr_i = icrp103_neutron_wR(e_mid)
+            h_i = interp_loglog(e_mid, ICRP74_E, ICRP74_H)
+            num_h += phi_i * h_i
+            den_d += phi_i * (h_i / max(1.0, wr_i))
+            num_phi_wr += phi_i * wr_i
+            den_phi += phi_i
+
+    dose_wr = (num_h / den_d) if den_d > 0.0 else 12.5
+    phi_wr = (num_phi_wr / den_phi) if den_phi > 0.0 else 7.5
+    return {
+        "effective_wR": round(dose_wr, 2),
+        "fluence_weighted_wR": round(phi_wr, 2),
+        "wR_basis": f"ICRP 103 Eq. (4.3) dose-weighted over Geant4 60-bin patient-plane spectrum ({'+'.join(active_ids)})",
+        "positions_used": active_ids,
+    }
+
+
+ICRP103_ORGAN_WT = {
+    "Tumour Target (Isocentre)": 0.00,
+    "Lungs (Left + Right)": 0.12,
+    "Skeleton / Spine (Bone)": 0.01,
+    "Torso Soft Tissue": 0.65,
+    "Head / Brain": 0.01,
+    "Pelvis & Legs": 0.16,
+}
+
+
 def parse_positions(csv_path: Path, spectra: Dict[str, Any], meta: Dict[str, Any]) -> List[Dict[str, Any]]:
     rows: List[Dict[str, Any]] = []
     n_stage_b = max(1, int(meta.get("n_stageB_histories", 25000)))
@@ -487,6 +555,15 @@ def parse_positions(csv_path: Path, spectra: Dict[str, Any], meta: Dict[str, Any
             else:
                 stat_status = "high_uncertainty"
 
+            phi_gamma = float(r.get("phi_gamma_per_Gy", 0.0))
+            # ICRP Publication 74 Table A.21 photon H*(10)/Phi conversion:
+            # 2.22 MeV H(n,gamma) concrete capture in vault/maze = 8.30 pSv*cm^2;
+            # mixed 478 keV 10B(n,alpha-gamma) + 2.22 MeV H(n,gamma) at BPE+Pb door (P10/P11) = 5.50 pSv*cm^2
+            h_gamma_coeff = 5.50 if pid in ("P10", "P11") else 8.30
+            h_gamma_mSv = phi_gamma * h_gamma_coeff * 1e-9
+            h_total_induced = h74 + h_gamma_mSv
+            h_total_ub = ((upper_bound_h74 or 0.0) + h_gamma_mSv) if (scoring_events == 0 or phi_tot == 0.0) else h_total_induced
+
             rows.append({
                 "pos_id": pid,
                 "label": "Above isocentre (z=+20 cm)" if pid == "P02" else r["label"],
@@ -512,7 +589,12 @@ def parse_positions(csv_path: Path, spectra: Dict[str, Any], meta: Dict[str, Any
                 "phi_room_scat_thermal_per_Gy": phi_rs_th,
                 "phi_room_scat_epithermal_per_Gy": phi_rs_epi,
                 "phi_room_scat_fast_per_Gy": phi_rs_fast,
-                "phi_gamma_per_Gy": float(r.get("phi_gamma_per_Gy", 0.0)),
+                "phi_gamma_per_Gy": phi_gamma,
+                # Secondary Capture-Gamma & Total Neutron-Induced Dosimetry (ICRP 74 Table A.21)
+                "capture_gamma_h_coeff_pSv_cm2": h_gamma_coeff,
+                "Hstar10_capture_gamma_mSv_per_Gy": h_gamma_mSv,
+                "Hstar10_total_induced_mSv_per_Gy": h_total_induced,
+                "Hstar10_total_upper_bound_mSv_per_Gy": h_total_ub,
                 # Dual Operational Dosimetry
                 "Hstar10_mSv_per_Gy": h74,
                 "Hstar_ICRU95_mSv_per_Gy": h95,
@@ -645,18 +727,27 @@ def parse_trajectories(csv_path: Path, max_tracks: int = 90) -> List[Dict[str, A
     return out
 
 
-def parse_organ_doses(csv_path: Path) -> List[Dict[str, Any]]:
+def parse_organ_doses(csv_path: Path, wr_info: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
     if not csv_path.exists():
         return []
+    eff_wr = float((wr_info or {}).get("effective_wR", 12.5))
     rows = []
     with open(csv_path, "r", encoding="utf-8") as fh:
         for r in csv.DictReader(fh):
+            oname = r["organ_name"]
+            abs_d = float(r["absorbed_dose_mGy_per_Gy"])
+            eq_d = abs_d * eff_wr
+            wt = ICRP103_ORGAN_WT.get(oname, 0.0)
             rows.append({
                 "organ_id": int(r["organ_id"]),
-                "organ_name": r["organ_name"],
+                "organ_name": oname,
                 "material": r["material"],
                 "mass_kg": float(r["mass_kg"]),
-                "absorbed_dose_mGy_per_Gy": float(r["absorbed_dose_mGy_per_Gy"]),
+                "absorbed_dose_mGy_per_Gy": abs_d,
+                "effective_wR": eff_wr,
+                "equivalent_dose_mSv_per_Gy": eq_d,
+                "icrp103_wT": wt,
+                "effective_dose_contrib_mSv_per_Gy": eq_d * wt,
                 "rel_stat_unc": float(r["rel_stat_unc"]),
                 "hits": int(float(r["hits"])),
             })
@@ -1001,10 +1092,25 @@ def get_stage_b(scenario_id: str, lite: bool = False) -> Dict[str, Any]:
     meta = read_json_safe(STAGE_B_DIR / f"{scenario_id}_room_meta.json")
     spectra = parse_spectra(STAGE_B_DIR / f"{scenario_id}_spectra.csv")
     positions = parse_positions(pos_path, spectra, meta)
+    wr_info = compute_icrp103_spectrum_wR(spectra)
     map2d = {} if lite else parse_map2d(STAGE_B_DIR / f"{scenario_id}_2d_map.csv")
     trajectories = [] if lite else parse_trajectories(STAGE_B_DIR / f"{scenario_id}_trajectories.csv")
-    organ_doses = parse_organ_doses(STAGE_B_DIR / f"{scenario_id}_organ_doses.csv")
+    organ_doses = parse_organ_doses(STAGE_B_DIR / f"{scenario_id}_organ_doses.csv", wr_info)
     vol3d = {} if lite else read_json_safe(STAGE_B_DIR / f"{scenario_id}_3d_volume.json")
+
+    total_org_mass = sum(o["mass_kg"] for o in organ_doses if o["mass_kg"] > 0)
+    wb_absorbed = (
+        sum(o["absorbed_dose_mGy_per_Gy"] * o["mass_kg"] for o in organ_doses if o["mass_kg"] > 0) / total_org_mass
+        if total_org_mass > 0 else 0.0
+    )
+    eff_dose_per_gy = sum(o["effective_dose_contrib_mSv_per_Gy"] for o in organ_doses)
+    patient_dosimetry_summary = {
+        **wr_info,
+        "total_mass_kg": round(total_org_mass, 3),
+        "whole_body_absorbed_mGy_per_Gy": wb_absorbed,
+        "effective_dose_mSv_per_Gy": eff_dose_per_gy,
+        "wT_sum_mapped": round(sum(o["icrp103_wT"] for o in organ_doses), 2),
+    }
 
     pos_map = {p["pos_id"]: p for p in positions}
     if "10MV" in scenario_id:
@@ -1050,14 +1156,16 @@ def get_stage_b(scenario_id: str, lite: bool = False) -> Dict[str, Any]:
 
     if p11.get("stat_status") == "unresolved":
         ub = p11.get("upper_bound_95_Hstar10_mSv_per_Gy") or 0.0
+        cg = p11.get("Hstar10_capture_gamma_mSv_per_Gy") or 0.0
         p11_line = (
-            f"Outside shielded door (P11): 0 neutron events scored: 95% Poisson statistical upper bound "
-            f"< {ub:.2e} mSv/Gy (unresolved; cannot claim zero dose or formal TAEC compliance)."
+            f"Outside shielded door (P11): 0 neutrons scored (95% UB < {ub:.2e} mSv/Gy) + "
+            f"real capture-gamma H*_γ(10) = {cg:.2e} mSv/Gy ({p11.get('phi_gamma_per_Gy', 0):.0f} γ/cm²/Gy)."
         )
     else:
+        cg = p11.get("Hstar10_capture_gamma_mSv_per_Gy") or 0.0
         p11_line = (
-            f"Outside shielded door (P11): H*(10) = {p11.get('Hstar10_mSv_per_Gy', 0):.3e} mSv/Gy "
-            f"(±{100.0 * p11.get('rel_stat_unc_combined', 0):.1f}% combined 1σ): evaluate with facility workload & occupancy in Dosimetry & Assessment."
+            f"Outside shielded door (P11): neutron H*(10) = {p11.get('Hstar10_mSv_per_Gy', 0):.3e} mSv/Gy "
+            f"(±{100.0 * p11.get('rel_stat_unc_combined', 0):.1f}% 1σ) + capture-gamma H*_γ(10) = {cg:.2e} mSv/Gy."
         )
 
     findings = [
@@ -1078,6 +1186,7 @@ def get_stage_b(scenario_id: str, lite: bool = False) -> Dict[str, Any]:
         "volume3d": vol3d,
         "trajectories": trajectories,
         "organ_doses": organ_doses,
+        "patient_dosimetry_summary": patient_dosimetry_summary,
         "phantom_mode": meta.get("phantom_mode", "room_only" if "room_only" in scenario_id else ("anthro" if "anthro" in scenario_id else "slab")),
         "maze_attenuation": maze_att,
         "analytical_benchmark": analytical,

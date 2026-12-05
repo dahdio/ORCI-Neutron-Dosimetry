@@ -1,0 +1,7 @@
+organ_id,organ_name,material,mass_kg,absorbed_dose_mGy_per_Gy,rel_stat_unc,hits
+0,"Tumour Target (Isocentre)",ORCI_SoftTissue_TS,0.118,8.8805e-02,0.2918,78
+1,"Lungs (Left + Right)",ORCI_Lung_TS,1.248,1.1962e-02,0.2046,409
+2,"Skeleton / Spine (Bone)",ORCI_Bone_TS,2.580,2.8550e-03,0.1579,257
+3,"Torso Soft Tissue",ORCI_SoftTissue_TS,39.336,1.3651e-02,0.0383,10518
+4,"Head / Brain",ORCI_SoftTissue_TS,5.990,6.8219e-03,0.0768,1825
+5,"Pelvis & Legs",ORCI_SoftTissue_TS,34.375,9.3846e-03,0.0512,9297
