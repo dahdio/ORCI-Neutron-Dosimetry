@@ -1125,50 +1125,50 @@ export function buildMachConeMode(grp, glowTex) {
     return { backFrac, angle, edgeWeight, scatterJitter };
   });
 
-  // Pre-assign vivid Blue / Green / Red colors
+  // Pre-assign rich saturated Blue / Green / Red colors (NormalBlending prevents washout on light grey concrete)
   for (let i = 0; i < N_BLUE; i++) {
-    colArr[i * 3] = 0.16;
-    colArr[i * 3 + 1] = 0.62;
+    colArr[i * 3] = 0.05;
+    colArr[i * 3 + 1] = 0.45;
     colArr[i * 3 + 2] = 1.0;
   }
   for (let i = 0; i < N_GREEN; i++) {
     const idx = N_BLUE + i;
-    colArr[idx * 3] = 0.14;
-    colArr[idx * 3 + 1] = 0.92;
-    colArr[idx * 3 + 2] = 0.42;
+    colArr[idx * 3] = 0.04;
+    colArr[idx * 3 + 1] = 0.82;
+    colArr[idx * 3 + 2] = 0.28;
   }
   for (let i = 0; i < N_RED; i++) {
     const idx = N_BLUE + N_GREEN + i;
     const edge = redSeeds[i].edgeWeight;
-    colArr[idx * 3] = 1.0;
-    colArr[idx * 3 + 1] = 0.14 + 0.18 * (1.0 - edge);
-    colArr[idx * 3 + 2] = 0.12;
+    colArr[idx * 3] = 0.96;
+    colArr[idx * 3 + 1] = 0.08 + 0.12 * (1.0 - edge);
+    colArr[idx * 3 + 2] = 0.08;
   }
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.BufferAttribute(posArr, 3));
   geo.setAttribute("color", new THREE.BufferAttribute(colArr, 3));
   const mat = new THREE.PointsMaterial({
-    size: 0.11,
+    size: 0.13,
     map: glowTex,
     vertexColors: true,
     transparent: true,
     opacity: 0.92,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    blending: THREE.NormalBlending,
   });
   const pts = new THREE.Points(geo, mat);
   pts.frustumCulled = false;
   grp.add(pts);
 
-  // Faint translucent 3D Mach-cone wireframe shell guide anchored to apex
+  // Faint translucent 3D Mach-cone shell guide anchored to apex
   const coneShellMat = new THREE.MeshBasicMaterial({
-    color: "#ef4444",
+    color: "#dc2626",
     transparent: true,
-    opacity: 0.10,
+    opacity: 0.14,
     side: THREE.DoubleSide,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    blending: THREE.NormalBlending,
   });
   const coneMesh = new THREE.Mesh(new THREE.ConeGeometry(1.0, 1.0, 32, 1, true), coneShellMat);
   coneMesh.rotation.z = -Math.PI / 2; // Apex points along +X
