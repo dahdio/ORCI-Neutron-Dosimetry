@@ -179,7 +179,7 @@ export function FacilityGeometryPage({ provenance, stageB }) {
                 positions={stageB?.positions || []}
                 trajectories={displayMode === "dose" ? [] : (stageB?.trajectories || [])}
                 volume3d={stageB?.volume3d}
-                initialVolumetric={displayMode === "dose"}
+                initialRenderMode={displayMode === "dose" ? "fog" : "tracks"}
                 phantomMode="anthro"
                 anatomyVisibility={anatomyVis}
                 bodyOpacity={bodyOpacity}
@@ -641,7 +641,7 @@ export function LinacSourcePage({ stageA15, stageA10, stageA06 }) {
 // PAGE 05: NEUTRON TRANSPORT & MAZE (4 Display Modes + Body Transparency)
 // =============================================================================
 export function NeutronTransportPage({ stageB, stageA15 }) {
-  const [viewMode, setViewMode] = useState("complete");
+  const [viewMode, setViewMode] = useState("fog");
   const [bodyOpacity, setBodyOpacity] = useState(0.40);
 
   return (
@@ -649,25 +649,25 @@ export function NeutronTransportPage({ stageB, stageA15 }) {
       <div className="glass-panel p-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-400">Section 05</div>
-          <h2 className="text-base font-semibold text-white">Stage B: 3D Neutron Transport, Patient Interaction &amp; L-Maze Streaming</h2>
+          <h2 className="text-base font-semibold text-white">Stage B: Volumetric 3D Neutron Fog, Patient Interaction &amp; L-Maze Diffusion</h2>
           <p className="text-xs text-zinc-400 mt-0.5">
-            Separate orthogonal filters for Transport History (Uncollided vs. Room-Scattered) and Energy Group (Fast ≥0.1 MeV, Epithermal, Thermal &lt;0.5 eV).
+            Diffusing 3D volumetric radiation cloud rendered directly from the 48×32×14 Geant4 grid, plus discrete trajectory and voxel inspection modes.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 text-xs">
           <div className="flex gap-1 bg-black/50 border border-white/12 p-1 rounded-xl">
             {[
-              ["complete", "Complete View"],
-              ["particle", "Particle View"],
+              ["fog", "3D Neutron Fog"],
+              ["tracks", "Particle Tracks"],
               ["anatomical", "Anatomical View"],
-              ["dose", "Dose Visualization"],
+              ["voxels", "3D Voxels"],
             ].map(([id, lbl]) => (
               <button
                 key={id}
                 onClick={() => {
                   setViewMode(id);
                   if (id === "anatomical") setBodyOpacity(0.18);
-                  else if (id === "complete") setBodyOpacity(0.42);
+                  else if (id === "fog") setBodyOpacity(0.42);
                 }}
                 className={`px-3 py-1 rounded-lg font-semibold cursor-pointer text-[11px] ${
                   viewMode === id ? "bg-[#075C3B] text-white" : "text-zinc-400 hover:text-white"
@@ -693,8 +693,8 @@ export function NeutronTransportPage({ stageB, stageA15 }) {
 
       <div className="glass-panel overflow-hidden">
         <div className="px-5 py-3 border-b border-white/10 text-xs font-semibold flex justify-between">
-          <span className="text-white">Interactive 3D Bunker, Patient Phantom &amp; Maze Transport Explorer</span>
-          <span className="text-zinc-400">Representative sampled tracks ≠ statistically scored fluence (see Section 06)</span>
+          <span className="text-white">Interactive 3D Bunker, Patient Phantom &amp; Diffusing Neutron Cloud</span>
+          <span className="text-zinc-400">Real 48×32×14 Geant4 volumetric field (use 3D Fog / Voxels / Tracks below)</span>
         </div>
         <div className="h-[540px]">
           <LinacBunker3D
@@ -703,16 +703,17 @@ export function NeutronTransportPage({ stageB, stageA15 }) {
             trajectories={viewMode === "anatomical" ? [] : (stageB?.trajectories || [])}
             volume3d={stageB?.volume3d}
             stageABirths={stageA15?.births || []}
-            phantomMode={viewMode === "particle" ? "room_only" : (stageB?.phantom_mode || "anthro")}
-            initialVolumetric={viewMode === "dose"}
+            phantomMode={stageB?.phantom_mode || "anthro"}
+            initialRenderMode={viewMode === "voxels" ? "voxels" : (viewMode === "tracks" || viewMode === "anatomical" ? "tracks" : "fog")}
             bodyOpacity={bodyOpacity}
           />
         </div>
       </div>
 
       <div className="glass-panel px-5 py-3.5 text-xs text-zinc-300">
-        <strong className="text-white">Methodological Distinction:</strong> The 3D viewport visualizes up to 90 representative Geant4 neutron trajectories (showing scattering vertices in concrete walls and moderation down the L-maze), whereas quantitative spatial fluence Φ and ambient dose equivalent H*(10) in Section 06 are integrated over all{" "}
-        <strong className="text-white font-mono">{(stageB?.meta?.n_stageB_histories || 0).toLocaleString()}</strong> Stage B neutron histories using the track-length estimator Φ_V = (1/V) Σ w_j l_j.
+        <strong className="text-white">Volumetric Diffusion Provenance:</strong> The 3D Neutron Fog cloud is rendered directly from all scored voxels in the Geant4{" "}
+        <strong className="text-white font-mono">48×32×14</strong> room mesh integrated across{" "}
+        <strong className="text-white font-mono">{(stageB?.meta?.n_stageB_histories || 0).toLocaleString()}</strong> Stage B neutron histories using the track-length estimator Φ_V = (1/V) Σ w_j l_j, showing how fast neutrons peak near the head and patient while thermal neutrons diffuse smoothly into the L-maze.
       </div>
     </div>
   );
@@ -725,7 +726,8 @@ export function SpatialResultsPage({ stageB }) {
   const [tab, setTab] = useState("table");
   const [map2dMetric, setMap2dMetric] = useState("hstar10");
   const [voxelMetric, setVoxelMetric] = useState("hstar10");
-  const [maxZLayer, setMaxZLayer] = useState(8);
+  const [volStyle, setVolStyle] = useState("fog");
+  const [maxZLayer, setMaxZLayer] = useState(11);
   const [maxRelUnc, setMaxRelUnc] = useState(1.0);
   const [specPosA, setSpecPosA] = useState("P02");
   const [specPosB, setSpecPosB] = useState("P09");
@@ -899,8 +901,22 @@ export function SpatialResultsPage({ stageB }) {
 
           <div className="glass-panel overflow-hidden">
             <div className="px-5 py-3 border-b border-white/10 text-xs flex flex-wrap items-center justify-between gap-3">
-              <span className="font-semibold text-white">Interactive 3D Voxel Cutaway &amp; Uncertainty Mask</span>
+              <span className="font-semibold text-white">Interactive 3D Volumetric Fog / Voxel Cutaway &amp; Uncertainty Mask</span>
               <div className="flex flex-wrap items-center gap-3 text-[11px] text-zinc-300">
+                <div className="flex gap-1 bg-black/50 border border-white/12 p-0.5 rounded-lg">
+                  <button
+                    onClick={() => setVolStyle("fog")}
+                    className={`px-2.5 py-0.5 rounded-md font-semibold cursor-pointer ${volStyle === "fog" ? "bg-[#075C3B] text-white" : "text-zinc-400 hover:text-white"}`}
+                  >
+                    3D Fog
+                  </button>
+                  <button
+                    onClick={() => setVolStyle("voxels")}
+                    className={`px-2.5 py-0.5 rounded-md font-semibold cursor-pointer ${volStyle === "voxels" ? "bg-[#075C3B] text-white" : "text-zinc-400 hover:text-white"}`}
+                  >
+                    Discrete Voxels
+                  </button>
+                </div>
                 <label className="flex items-center gap-1.5">
                   Metric:
                   <select value={voxelMetric} onChange={(e) => setVoxelMetric(e.target.value)} className="glass-input px-2 py-1 text-[11px]">
@@ -931,7 +947,7 @@ export function SpatialResultsPage({ stageB }) {
                 positions={positions}
                 trajectories={[]}
                 volume3d={vol}
-                initialVolumetric={true}
+                initialRenderMode={volStyle}
                 voxelMetric={voxelMetric}
                 maxZLayer={maxZLayer}
                 maxRelUnc={maxRelUnc}

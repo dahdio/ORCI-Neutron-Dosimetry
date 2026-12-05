@@ -454,7 +454,7 @@ export default function App() {
                             ORCI Treatment Room
                           </div>
                           <div className="text-sm font-semibold text-white">
-                            Interactive 3D Bunker, Patient Phantom &amp; Particle Transport · Gantry {stageB?.meta?.gantry_angle_deg ?? 0}°
+                            Interactive 3D Bunker, Patient Phantom &amp; Volumetric Neutron Fog · Gantry {stageB?.meta?.gantry_angle_deg ?? 0}°
                           </div>
                         </div>
                         <button

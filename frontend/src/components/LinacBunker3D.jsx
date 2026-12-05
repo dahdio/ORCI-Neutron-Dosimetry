@@ -68,6 +68,91 @@ function makeConcreteTexture() {
   return tex;
 }
 
+function fogPhaseLabel(wave) {
+  if (wave >= 1.35) return "Steady-State Cloud";
+  if (wave < 0.28) return "Head Emission Burst";
+  if (wave < 0.62) return "Vault & Patient Fill";
+  if (wave < 0.96) return "L-Maze Corner Diffusion";
+  return "Door Shield Equilibrium";
+}
+
+// Smooth volumetric radiation colormap: deep thermal indigo -> cyan -> emerald -> amber -> crimson core
+function fogColor(t) {
+  const x = Math.max(0, Math.min(1, t));
+  if (x < 0.25) {
+    const u = x / 0.25;
+    return new THREE.Color(0.22 - 0.14 * u, 0.18 + 0.42 * u, 0.78 + 0.20 * u); // Indigo -> Electric Blue
+  }
+  if (x < 0.52) {
+    const u = (x - 0.25) / 0.27;
+    return new THREE.Color(0.08 + 0.10 * u, 0.60 + 0.30 * u, 0.98 - 0.48 * u); // Blue -> Cyan-Emerald
+  }
+  if (x < 0.78) {
+    const u = (x - 0.52) / 0.26;
+    return new THREE.Color(0.18 + 0.78 * u, 0.90 - 0.22 * u, 0.50 - 0.42 * u); // Emerald -> Warm Amber
+  }
+  const u = (x - 0.78) / 0.22;
+  return new THREE.Color(0.96 + 0.04 * u, 0.68 - 0.52 * u, 0.08 + 0.04 * u); // Amber -> Crimson Core
+}
+
+const FOG_VERTEX_SHADER = `
+  attribute vec3 aColor;
+  attribute float aNorm;
+  attribute float aArrival;
+  attribute float aPhase;
+
+  uniform float uTime;
+  uniform float uWave;
+  uniform float uDensity;
+  uniform float uPointScale;
+
+  varying vec3 vColor;
+  varying float vAlpha;
+
+  void main() {
+    // Subtle Brownian/diffusion drift around real Geant4 voxel center (+/- 4.2 cm)
+    vec3 drift = vec3(
+      sin(uTime * 0.75 + aPhase * 6.2831),
+      cos(uTime * 0.58 + aPhase * 9.4247) * 0.75,
+      sin(uTime * 0.66 + aPhase * 4.7123)
+    ) * 0.042;
+
+    vec3 displaced = position + drift;
+    vec4 mvPosition = modelViewMatrix * vec4(displaced, 1.0);
+    gl_Position = projectionMatrix * mvPosition;
+
+    float reveal = smoothstep(aArrival - 0.15, aArrival + 0.05, uWave);
+    float isWave = step(uWave, 1.38);
+    float frontGlow = exp(-pow((uWave - aArrival) / 0.11, 2.0)) * 0.35 * isWave;
+
+    float worldSize = 0.68 + 0.56 * aNorm;
+    gl_PointSize = clamp(worldSize * uPointScale / max(1.1, -mvPosition.z), 7.0, 92.0);
+
+    float baseAlpha = 0.032 + 0.165 * pow(aNorm, 1.25) + frontGlow * 0.085;
+    vAlpha = clamp(baseAlpha * uDensity * reveal, 0.0, 0.36);
+    vColor = aColor * (1.0 + frontGlow * 0.35);
+  }
+`;
+
+const FOG_FRAGMENT_SHADER = `
+  varying vec3 vColor;
+  varying float vAlpha;
+
+  void main() {
+    if (vAlpha <= 0.001) discard;
+    vec2 uv = gl_PointCoord - vec2(0.5);
+    float r2 = dot(uv, uv);
+    if (r2 > 0.25) discard;
+
+    // Soft overlapping 3D Gaussian mist kernel (zero hard edges, rich pigment on concrete)
+    float gauss = exp(-r2 * 13.5) * smoothstep(0.25, 0.025, r2);
+    float a = gauss * vAlpha;
+    if (a <= 0.001) discard;
+
+    gl_FragColor = vec4(vColor, a);
+  }
+`;
+
 export default function LinacBunker3D({
   gantryAngleDeg = 0,
   positions = [],
@@ -76,14 +161,16 @@ export default function LinacBunker3D({
   stageABirths = [],
   compact = false,
   initialVolumetric = false,
+  initialRenderMode = null,
   initialXray = false,
   phantomMode = "anthro",
   anatomyVisibility = null,
   bodyOpacity = 0.42,
   voxelMetric = "hstar10",
-  maxZLayer = 8,
+  maxZLayer = 12,
   maxRelUnc = 1.0,
 }) {
+  const defaultMode = initialRenderMode || (initialVolumetric ? "voxels" : (initialXray ? "tracks" : "fog"));
   const mountRef = useRef(null);
   const sceneRef = useRef(null);
   const cameraRef = useRef(null);
@@ -99,18 +186,24 @@ export default function LinacBunker3D({
   const trajGroupRef = useRef(null);
   const animGroupRef = useRef(null);
   const volGroupRef = useRef(null);
+  const fogGroupRef = useRef(null);
+  const fogMatRef = useRef(null);
   const spheresGroupRef = useRef(null);
   const iecGroupRef = useRef(null);
   const birthsGroupRef = useRef(null);
 
-  // Real-time 60fps Geant4 playback refs (avoid React re-renders inside RAF)
+  // Real-time 60fps Geant4 playback & Volumetric Fog diffusion refs
   const animTracksRef = useRef([]);
   const animMaxTimeNsRef = useRef(400000);
   const animProgressRef = useRef(0.18); // [0..1] log-time scrubber position
-  const animPlayingRef = useRef(!compact && !initialVolumetric);
+  const animPlayingRef = useRef(!compact && defaultMode === "tracks");
   const animSpeedRef = useRef(1.0);
   const animEnabledRef = useRef(!compact);
-  const showVolRef = useRef(initialVolumetric);
+  const renderModeRef = useRef(defaultMode);
+  const fogWaveRef = useRef(compact ? 2.0 : 0.72);
+  const fogPlayingRef = useRef(!compact && defaultMode === "fog");
+  const fogSteadyRef = useRef(compact);
+  const fogDensityRef = useRef(1.0);
   const headPointsRef = useRef(null);
   const sparkPointsRef = useRef(null);
   const trailLineRef = useRef(null);
@@ -121,7 +214,13 @@ export default function LinacBunker3D({
   const [showFast, setShowFast] = useState(true);
   const [showEpi, setShowEpi] = useState(true);
   const [showThermal, setShowThermal] = useState(true);
-  const [showVolumetric, setShowVolumetric] = useState(initialVolumetric);
+  const [renderMode, setRenderMode] = useState(defaultMode); // "fog" | "voxels" | "tracks"
+  const [activeMetric, setActiveMetric] = useState(voxelMetric);
+  const [fogPlaying, setFogPlaying] = useState(!compact && defaultMode === "fog");
+  const [fogSteady, setFogSteady] = useState(compact);
+  const [fogWaveVal, setFogWaveVal] = useState(720);
+  const [fogDensity, setFogDensity] = useState(1.0);
+  const [fogScoredCount, setFogScoredCount] = useState(0);
   const [xrayHead, setXrayHead] = useState(initialXray);
   const [showPatient, setShowPatient] = useState(phantomMode !== "room_only");
   const [showIEC, setShowIEC] = useState(false);
@@ -130,20 +229,49 @@ export default function LinacBunker3D({
 
   // Playback HUD state (updated throttled ~12Hz for smooth UI)
   const [animEnabled, setAnimEnabled] = useState(!compact);
-  const [isPlaying, setIsPlaying] = useState(!compact && !initialVolumetric);
+  const [isPlaying, setIsPlaying] = useState(!compact && defaultMode === "tracks");
   const [playbackSpeed, setPlaybackSpeed] = useState(1.0);
   const [sliderVal, setSliderVal] = useState(180);
   const [simTimeNs, setSimTimeNs] = useState(12.0);
   const [activeMovingCount, setActiveMovingCount] = useState(0);
 
   useEffect(() => {
-    setShowVolumetric(initialVolumetric);
-    showVolRef.current = initialVolumetric;
-  }, [initialVolumetric]);
+    setActiveMetric(voxelMetric);
+  }, [voxelMetric]);
 
   useEffect(() => {
-    showVolRef.current = showVolumetric;
-  }, [showVolumetric]);
+    const nextMode = initialRenderMode || (initialVolumetric ? "voxels" : (initialXray ? "tracks" : "fog"));
+    setRenderMode(nextMode);
+    renderModeRef.current = nextMode;
+    if (nextMode === "fog" && !compact) {
+      setFogPlaying(true);
+      fogPlayingRef.current = true;
+    }
+  }, [initialVolumetric, initialRenderMode, initialXray, compact]);
+
+  useEffect(() => {
+    renderModeRef.current = renderMode;
+  }, [renderMode]);
+
+  useEffect(() => {
+    fogPlayingRef.current = fogPlaying;
+  }, [fogPlaying]);
+
+  useEffect(() => {
+    fogSteadyRef.current = fogSteady;
+    if (fogSteady) {
+      fogWaveRef.current = 2.0;
+    } else if (fogWaveRef.current > 1.35) {
+      fogWaveRef.current = 0.05;
+    }
+  }, [fogSteady]);
+
+  useEffect(() => {
+    fogDensityRef.current = fogDensity;
+    if (fogMatRef.current) {
+      fogMatRef.current.uniforms.uDensity.value = fogDensity;
+    }
+  }, [fogDensity]);
 
   useEffect(() => {
     animPlayingRef.current = isPlaying;
@@ -668,6 +796,10 @@ export default function LinacBunker3D({
     volGroupRef.current = volGroup;
     scene.add(volGroup);
 
+    const fogGroup = new THREE.Group();
+    fogGroupRef.current = fogGroup;
+    scene.add(fogGroup);
+
     // Static key architectural pin anchors
     const pinAnchors = [
       { id: "head", label: "LINAC Head", pos: () => g4To3(0, 0, 105), color: "#ef4444" },
@@ -694,10 +826,34 @@ export default function LinacBunker3D({
           (targetGantryRadRef.current - gantryPivotRef.current.rotation.z) * 0.1;
       }
 
-      // Advance & render real Geant4 time-sliced particle animation at 60 FPS
-      const showAnim = animEnabledRef.current && !showVolRef.current && animTracksRef.current.length > 0;
+      // Advance Volumetric 3D Neutron Fog shader & visibility at 60 FPS
+      const modeNow = renderModeRef.current;
+      const isFogMode = modeNow === "fog";
+      const isVoxelsMode = modeNow === "voxels";
+      const isTracksMode = modeNow === "tracks";
+
+      if (fogGroupRef.current) fogGroupRef.current.visible = isFogMode;
+      if (volGroupRef.current) volGroupRef.current.visible = isVoxelsMode;
+
+      if (isFogMode && fogMatRef.current) {
+        fogMatRef.current.uniforms.uTime.value = now * 0.001;
+        fogMatRef.current.uniforms.uPointScale.value = Math.max(240, container.clientHeight * Math.min(window.devicePixelRatio, 2) * 0.62);
+        if (fogSteadyRef.current) {
+          fogWaveRef.current = 2.0;
+        } else if (fogPlayingRef.current) {
+          fogWaveRef.current += dtSec * 0.145 * animSpeedRef.current;
+          if (fogWaveRef.current > 1.32) fogWaveRef.current = 0.0;
+        }
+        fogMatRef.current.uniforms.uWave.value = fogWaveRef.current;
+        if (frameTick % 6 === 0 && !fogSteadyRef.current) {
+          setFogWaveVal(Math.round(Math.min(1.0, fogWaveRef.current / 1.32) * 1000));
+        }
+      }
+
+      // Advance & render real Geant4 time-sliced particle animation at 60 FPS (Tracks mode)
+      const showAnim = isTracksMode && animEnabledRef.current && animTracksRef.current.length > 0;
       if (animGroupRef.current) animGroupRef.current.visible = showAnim;
-      if (trajGroupRef.current) trajGroupRef.current.visible = !showVolRef.current && !showAnim;
+      if (trajGroupRef.current) trajGroupRef.current.visible = isTracksMode && !showAnim;
 
       if (showAnim) {
         if (animPlayingRef.current) {
@@ -838,7 +994,7 @@ export default function LinacBunker3D({
       controls.dispose();
       renderer.dispose();
     };
-  }, [initialVolumetric]);
+  }, []);
 
   // ---------------------------------------------------------------------------
   // 2. Toggle X-Ray Head Cutaway & IEC 61217 Axes
@@ -929,7 +1085,7 @@ export default function LinacBunker3D({
     const grp = trajGroupRef.current;
     if (!grp) return;
     while (grp.children.length) grp.remove(grp.children[0]);
-    if (showVolumetric || !trajectories.length) {
+    if (renderMode !== "tracks" || !trajectories.length) {
       animTracksRef.current = [];
       return;
     }
@@ -1012,23 +1168,28 @@ export default function LinacBunker3D({
     addSegLines(epiScatSegs, "#4ade80", 0.48);
     addSegLines(thermScatSegs, "#c084fc", 0.44);
     addSegLines(gammaSegs, "#facc15", 0.55);
-  }, [trajectories, showUncollided, showRoomScat, showFast, showEpi, showThermal, showVolumetric]);
+  }, [trajectories, showUncollided, showRoomScat, showFast, showEpi, showThermal, renderMode]);
 
   // ---------------------------------------------------------------------------
-  // 5. Render REAL Geant4 3D Volumetric Cutaway Voxels (Z-Slice + Uncertainty Mask)
+  // 5. Render REAL Geant4 3D Volumetric Cutaway Voxels (Discrete Cube Mode)
   // ---------------------------------------------------------------------------
   useEffect(() => {
     const grp = volGroupRef.current;
     if (!grp) return;
-    while (grp.children.length) grp.remove(grp.children[0]);
-    if (!showVolumetric || !volume3d || !volume3d.voxels || !volume3d.voxels.length) return;
+    while (grp.children.length) {
+      const child = grp.children[0];
+      grp.remove(child);
+      if (child.geometry) child.geometry.dispose();
+      if (child.material) child.material.dispose();
+    }
+    if (renderMode !== "voxels" || !volume3d || !volume3d.voxels || !volume3d.voxels.length) return;
 
     const { nx, ny, nz, xmin, xmax, ymin, ymax, zmin, zmax, voxels } = volume3d;
     const dx = (xmax - xmin) / nx;
     const dy = (ymax - ymin) / ny;
     const dz = (zmax - zmin) / nz;
 
-    const metricIdx = { hstar10: 3, phi_total: 4, phi_fast: 5, phi_thermal: 6, rel_unc: 7 }[voxelMetric] ?? 3;
+    const metricIdx = { hstar10: 3, phi_total: 4, phi_fast: 5, phi_thermal: 6, rel_unc: 7 }[activeMetric] ?? 3;
     const filtered = [];
     for (let i = 0; i < voxels.length; i++) {
       const v = voxels[i];
@@ -1060,7 +1221,7 @@ export default function LinacBunker3D({
       dummy.updateMatrix();
       inst.setMatrixAt(i, dummy.matrix);
 
-      const t = voxelMetric === "rel_unc"
+      const t = activeMetric === "rel_unc"
         ? Math.min(1, Math.max(0, val))
         : (Math.log10(Math.max(val, maxV * 1e-3)) - minLog) / Math.max(1e-6, maxLog - minLog);
       inst.setColorAt(i, turboColor(t));
@@ -1068,7 +1229,166 @@ export default function LinacBunker3D({
     inst.instanceMatrix.needsUpdate = true;
     if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
     grp.add(inst);
-  }, [volume3d, showVolumetric, voxelMetric, maxZLayer, maxRelUnc]);
+  }, [volume3d, renderMode, activeMetric, maxZLayer, maxRelUnc]);
+
+  // ---------------------------------------------------------------------------
+  // 5B. Render REAL Geant4 Volumetric 3D Neutron Fog (Smooth Diffusing Cloud)
+  // ---------------------------------------------------------------------------
+  useEffect(() => {
+    const grp = fogGroupRef.current;
+    if (!grp) return;
+    while (grp.children.length) {
+      const child = grp.children[0];
+      grp.remove(child);
+      if (child.geometry) child.geometry.dispose();
+      if (child.material) child.material.dispose();
+    }
+    fogMatRef.current = null;
+    if (renderMode !== "fog" || !volume3d || !volume3d.voxels || !volume3d.voxels.length) {
+      setFogScoredCount(0);
+      return;
+    }
+
+    const { nx, ny, nz, xmin, xmax, ymin, ymax, zmin, zmax, voxels } = volume3d;
+    const dx = (xmax - xmin) / nx;
+    const dy = (ymax - ymin) / ny;
+    const dz = (zmax - zmin) / nz;
+    const metricIdx = { hstar10: 3, phi_total: 4, phi_fast: 5, phi_thermal: 6, rel_unc: 7 }[activeMetric] ?? 3;
+
+    // Populate 3D lookup grid for gentle 6-neighbor diffusion smoothing of MC voxel noise
+    const gridSize = nx * ny * nz;
+    const rawGrid = new Float32Array(gridSize);
+    const activeCells = [];
+    let maxV = 1e-12;
+
+    for (let i = 0; i < voxels.length; i++) {
+      const v = voxels[i];
+      const ix = v[0], iy = v[1], iz = v[2];
+      if (iz >= maxZLayer) continue;
+      const isV2 = v.length >= 8;
+      const relU = isV2 ? v[7] : 0.0;
+      if (relU > maxRelUnc) continue;
+      const val = isV2 ? v[metricIdx] : v[3];
+      if (val <= 0) continue;
+      const idx = ix + nx * (iy + ny * iz);
+      rawGrid[idx] = val;
+      if (val > maxV) maxV = val;
+      activeCells.push([ix, iy, iz, idx]);
+    }
+
+    if (!activeCells.length) {
+      setFogScoredCount(0);
+      return;
+    }
+
+    // Use 98.5th percentile as upper reference so single outlier voxels don't compress room contrast
+    const allVals = activeCells.map((c) => rawGrid[c[3]]).sort((a, b) => a - b);
+    const highRef = Math.max(1e-12, allVals[Math.min(allVals.length - 1, Math.floor(allVals.length * 0.985))]);
+    const minLog = Math.log10(highRef * 1.0e-3);
+    const maxLog = Math.log10(highRef);
+    const logSpan = Math.max(1e-6, maxLog - minLog);
+    const toNorm = (val) => {
+      if (activeMetric === "rel_unc") return Math.min(1, Math.max(0, val));
+      return Math.max(0, Math.min(1, (Math.log10(Math.max(val, highRef * 1.0e-3)) - minLog) / logSpan));
+    };
+
+    const count = activeCells.length;
+    const posArr = new Float32Array(count * 3);
+    const colArr = new Float32Array(count * 3);
+    const normArr = new Float32Array(count);
+    const arrArr = new Float32Array(count);
+    const phaseArr = new Float32Array(count);
+
+    for (let i = 0; i < count; i++) {
+      const [ix, iy, iz, idx] = activeCells[i];
+      const centerNorm = toNorm(rawGrid[idx]);
+
+      // Gentle 6-face neighborhood smoothing in normalized log space so fog forms a seamless gas cloud
+      let nSum = 0;
+      let nCnt = 0;
+      const neighbors = [
+        [ix - 1, iy, iz], [ix + 1, iy, iz],
+        [ix, iy - 1, iz], [ix, iy + 1, iz],
+        [ix, iy, iz - 1], [ix, iy, iz + 1],
+      ];
+      for (let k = 0; k < 6; k++) {
+        const [nx0, ny0, nz0] = neighbors[k];
+        if (nx0 >= 0 && nx0 < nx && ny0 >= 0 && ny0 < ny && nz0 >= 0 && nz0 < nz) {
+          const nv = rawGrid[nx0 + nx * (ny0 + ny * nz0)];
+          if (nv > 0) {
+            nSum += toNorm(nv);
+            nCnt++;
+          }
+        }
+      }
+      const smoothNorm = nCnt > 0 ? (0.58 * centerNorm + 0.42 * (nSum / nCnt)) : centerNorm;
+
+      // Exact Geant4 voxel center (cm) with tiny deterministic jitter (+/- 5 cm) to break grid aliasing
+      const h1 = Math.sin(ix * 12.9898 + iy * 78.233 + iz * 37.719) * 43758.5453;
+      const h2 = Math.sin(ix * 45.164 + iy * 94.673 + iz * 19.191) * 28461.1234;
+      const h3 = Math.sin(ix * 91.771 + iy * 13.531 + iz * 63.117) * 19283.7465;
+      const jx = ((h1 - Math.floor(h1)) - 0.5) * 10.0;
+      const jy = ((h2 - Math.floor(h2)) - 0.5) * 10.0;
+      const jz = ((h3 - Math.floor(h3)) - 0.5) * 8.0;
+
+      const xc = xmin + (ix + 0.5) * dx + jx;
+      const yc = ymin + (iy + 0.5) * dy + jy;
+      const zc = zmin + (iz + 0.5) * dz + jz;
+      const p3 = g4To3(xc, yc, zc);
+
+      posArr[i * 3] = p3.x;
+      posArr[i * 3 + 1] = p3.y;
+      posArr[i * 3 + 2] = p3.z;
+
+      const c = fogColor(smoothNorm);
+      colArr[i * 3] = c.r;
+      colArr[i * 3 + 1] = c.g;
+      colArr[i * 3 + 2] = c.b;
+
+      normArr[i] = smoothNorm;
+      phaseArr[i] = h1 - Math.floor(h1);
+
+      // Physical path distance from LINAC head (0, 0, +100 cm): curves naturally around the L-maze baffle!
+      let dPathCm;
+      if (xc < -350.0 && yc < 110.0) {
+        // Inside L-maze leg: distance from head to inner maze corner (-460, 210, 0) + travel down corridor
+        const dToCorner = 515.0;
+        const dDownMaze = Math.abs(210.0 - yc) + Math.abs(xc + 560.0) * 0.35 + Math.abs(zc) * 0.25;
+        dPathCm = dToCorner + dDownMaze;
+      } else {
+        dPathCm = Math.hypot(xc, yc, zc - 100.0);
+      }
+      arrArr[i] = Math.max(0.0, Math.min(1.0, dPathCm / 1080.0));
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(posArr, 3));
+    geo.setAttribute("aColor", new THREE.BufferAttribute(colArr, 3));
+    geo.setAttribute("aNorm", new THREE.BufferAttribute(normArr, 1));
+    geo.setAttribute("aArrival", new THREE.BufferAttribute(arrArr, 1));
+    geo.setAttribute("aPhase", new THREE.BufferAttribute(phaseArr, 1));
+
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: FOG_VERTEX_SHADER,
+      fragmentShader: FOG_FRAGMENT_SHADER,
+      uniforms: {
+        uTime: { value: 0 },
+        uWave: { value: fogSteadyRef.current ? 2.0 : fogWaveRef.current },
+        uDensity: { value: fogDensityRef.current },
+        uPointScale: { value: 420.0 },
+      },
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      blending: THREE.NormalBlending,
+    });
+    fogMatRef.current = mat;
+
+    const fogPoints = new THREE.Points(geo, mat);
+    fogPoints.frustumCulled = false;
+    grp.add(fogPoints);
+    setFogScoredCount(count);
+  }, [volume3d, renderMode, activeMetric, maxZLayer, maxRelUnc]);
 
   // Camera HUD helpers
   const resetView = () => {
@@ -1111,8 +1431,77 @@ export default function LinacBunker3D({
             )
         )}
 
-      {/* Top-Left Live Geant4 Time-Based Particle Animation HUD (Text-only, zero icons) */}
-      {!compact && !showVolumetric && trajectories.length > 0 && (
+      {/* Top-Left Volumetric 3D Neutron Fog Diffusion HUD (Text-only, zero icons) */}
+      {!compact && renderMode === "fog" && volume3d?.voxels?.length > 0 && (
+        <div className="absolute top-3 left-3 flex flex-wrap items-center gap-1.5 bg-black/78 backdrop-blur-md border border-white/15 rounded-xl px-2.5 py-1.5 text-[10.5px] text-white shadow-lg max-w-[calc(100%-64px)]">
+          <button
+            onClick={() => {
+              if (fogSteady) {
+                setFogSteady(false);
+                fogWaveRef.current = 0.02;
+                setFogPlaying(true);
+              } else {
+                setFogPlaying((p) => !p);
+              }
+            }}
+            className={`${fogPlaying && !fogSteady ? "btn-danger" : "btn-primary"} px-2.5 py-0.5 rounded-lg font-semibold cursor-pointer`}
+          >
+            {fogPlaying && !fogSteady ? "Pause" : "Play"}
+          </button>
+          <button
+            onClick={() => {
+              setFogSteady(false);
+              fogWaveRef.current = 0.0;
+              setFogWaveVal(0);
+              setFogPlaying(true);
+            }}
+            className="btn-danger px-2 py-0.5 rounded-lg font-semibold cursor-pointer"
+          >
+            Reset
+          </button>
+          <input
+            type="range"
+            min={0}
+            max={1000}
+            value={fogSteady ? 1000 : fogWaveVal}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              setFogSteady(false);
+              setFogWaveVal(v);
+              fogWaveRef.current = (v / 1000) * 1.32;
+            }}
+            className="w-20 sm:w-28 accent-[#075C3B] cursor-pointer"
+            title="Scrub 3D neutron diffusion cloud from LINAC head through vault and L-maze"
+          />
+          <span className="hidden md:inline text-[10px] px-2 py-0.5 rounded-full bg-white/8 border border-white/15 text-zinc-200 font-medium">
+            {fogPhaseLabel(fogSteady ? 2.0 : (fogWaveVal / 1000) * 1.32)}
+          </span>
+          <button
+            onClick={() => setFogSteady((v) => !v)}
+            className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold cursor-pointer border ${
+              fogSteady
+                ? "bg-[#075C3B]/85 text-white border-white/25"
+                : "bg-white/5 text-zinc-300 border-white/15"
+            }`}
+          >
+            {fogSteady ? "Steady" : "Wave"}
+          </button>
+          <label className="hidden sm:flex items-center gap-1.5 text-[10px] text-zinc-300 pl-1">
+            <span>Density</span>
+            <input
+              type="range"
+              min={30}
+              max={160}
+              value={Math.round(fogDensity * 100)}
+              onChange={(e) => setFogDensity(Number(e.target.value) / 100)}
+              className="w-14 accent-[#075C3B] cursor-pointer"
+            />
+          </label>
+        </div>
+      )}
+
+      {/* Top-Left Live Geant4 Time-Based Particle Tracks HUD (Tracks mode) */}
+      {!compact && renderMode === "tracks" && trajectories.length > 0 && (
         <div className="absolute top-3 left-3 flex flex-wrap items-center gap-1.5 bg-black/75 backdrop-blur-md border border-white/15 rounded-xl px-2.5 py-1.5 text-[10.5px] text-white shadow-lg max-w-[calc(100%-64px)]">
           <button
             onClick={() => {
@@ -1202,10 +1591,10 @@ export default function LinacBunker3D({
         </div>
       )}
 
-      {/* Bottom-Left Legend & Orthogonal Filters (Monochrome Glass + Deep Green Active) */}
+      {/* Bottom-Left Legend & Mode Switcher (3D Fog | Voxels | Tracks) */}
       {!compact && (
         <div className="absolute bottom-3 left-3 right-3 sm:right-auto flex flex-wrap items-center gap-1 bg-black/78 backdrop-blur-md border border-white/15 rounded-xl px-2.5 py-1.5 text-[10px] text-white">
-          {!showVolumetric ? (
+          {renderMode === "tracks" ? (
             <>
               <button
                 onClick={() => setShowUncollided((v) => !v)}
@@ -1240,17 +1629,50 @@ export default function LinacBunker3D({
               </button>
             </>
           ) : (
-            <span className="text-zinc-200 font-semibold px-1 whitespace-nowrap font-mono">
-              3D Voxels ({volume3d?.scored_voxels || volume3d?.voxels?.length || 0} / {volume3d?.total_voxels || 21504})
-            </span>
+            <>
+              {[
+                ["hstar10", "H*(10)"],
+                ["phi_total", "Total Φ"],
+                ["phi_fast", "Fast"],
+                ["phi_thermal", "Thermal"],
+              ].map(([mId, mLbl]) => (
+                <button
+                  key={mId}
+                  onClick={() => setActiveMetric(mId)}
+                  className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer border ${
+                    activeMetric === mId
+                      ? "bg-white/15 text-white border-white/30"
+                      : "border-transparent text-zinc-400 hover:text-white"
+                  }`}
+                >
+                  {mLbl}
+                </button>
+              ))}
+              <span className="hidden lg:inline text-[9.5px] font-mono text-zinc-400 px-1">
+                {(fogScoredCount || volume3d?.scored_voxels || 0).toLocaleString()} cells
+              </span>
+            </>
           )}
           <span className="text-white/20">|</span>
           <button
-            onClick={() => setShowVolumetric((v) => !v)}
-            className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer whitespace-nowrap ${showVolumetric ? "bg-[#075C3B] text-white" : "hover:bg-white/10 text-zinc-300"}`}
+            onClick={() => setRenderMode("fog")}
+            className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer whitespace-nowrap ${renderMode === "fog" ? "bg-[#075C3B] text-white" : "hover:bg-white/10 text-zinc-300"}`}
           >
-            3D Dose
+            3D Fog
           </button>
+          <button
+            onClick={() => setRenderMode("voxels")}
+            className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer whitespace-nowrap ${renderMode === "voxels" ? "bg-[#075C3B] text-white" : "hover:bg-white/10 text-zinc-300"}`}
+          >
+            Voxels
+          </button>
+          <button
+            onClick={() => setRenderMode("tracks")}
+            className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer whitespace-nowrap ${renderMode === "tracks" ? "bg-[#075C3B] text-white" : "hover:bg-white/10 text-zinc-300"}`}
+          >
+            Tracks
+          </button>
+          <span className="text-white/20">|</span>
           <button
             onClick={() => setXrayHead((v) => !v)}
             className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer whitespace-nowrap ${xrayHead ? "bg-[#075C3B] text-white" : "hover:bg-white/10 text-zinc-300"}`}
@@ -1275,6 +1697,20 @@ export default function LinacBunker3D({
           >
             Pins
           </button>
+        </div>
+      )}
+      {/* Bottom-Right Compact False-Colour Scale Legend (3D Fog & Voxels modes) */}
+      {!compact && (renderMode === "fog" || renderMode === "voxels") && volume3d?.voxels?.length > 0 && (
+        <div className="hidden md:flex absolute bottom-3 right-3 items-center gap-2 bg-black/78 backdrop-blur-md border border-white/15 rounded-xl px-2.5 py-1.5 text-[9.5px] text-zinc-300 font-mono">
+          <span>Low</span>
+          <div
+            className="w-20 h-2 rounded-full border border-white/15"
+            style={{
+              background:
+                "linear-gradient(90deg, #382ec7 0%, #1499fa 28%, #2ee680 56%, #f5ad14 80%, #ff291f 100%)",
+            }}
+          />
+          <span>High</span>
         </div>
       )}
     </div>
