@@ -28,6 +28,9 @@ file(GLOB_RECURSE APP_HEADERS CONFIGURE_DEPENDS
 )
 
 add_executable(orci_neutron main.cc ${APP_SOURCES} ${APP_HEADERS})
+if(WIN32)
+    target_compile_definitions(orci_neutron PRIVATE WIN32 _WINDOWS NOMINMAX)
+endif()
 if(ORCI_HEADLESS)
     target_compile_definitions(orci_neutron PRIVATE ORCI_HEADLESS)
 endif()
@@ -39,6 +42,9 @@ target_include_directories(orci_neutron PRIVATE
 target_link_libraries(orci_neutron PRIVATE
     ${Geant4_LIBRARIES}
 )
+if(WIN32 AND NOT ORCI_HEADLESS)
+    target_link_libraries(orci_neutron PRIVATE comdlg32)
+endif()
 
 if(MSVC)
     target_compile_options(orci_neutron PRIVATE /W3 /MP /EHsc)

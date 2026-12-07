@@ -11,8 +11,8 @@ ENV DEBIAN_FRONTEND=noninteractive \
 
 # 1. Install prebuilt Linux Geant4 + nuclear data + C++ toolchain + FastAPI stack
 RUN mamba install -y -c conda-forge \
-        python=3.11 \
         geant4 \
+        geant4-data \
         cxx-compiler \
         cmake \
         make \

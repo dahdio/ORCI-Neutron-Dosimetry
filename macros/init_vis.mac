@@ -25,11 +25,15 @@
 /vis/viewer/set/autoRefresh true
 /vis/verbose warnings
 
-# Convenient 1-Click Top Menu Buttons for ORCI Beam Energies
+# Convenient 1-Click Top Menu Buttons for ORCI Beam Energies & Smart Macro Runner
 /gui/addMenu orci_beams ORCI_Beams
-/gui/addButton orci_beams "15 MV Photoneutrons (100 e-)" "/control/execute macros/gui_15MV.mac"
-/gui/addButton orci_beams "10 MV Intermediate (100 e-)" "/control/execute macros/gui_10MV.mac"
-/gui/addButton orci_beams "6 MV Negative Control (100 e-)" "/control/execute macros/gui_06MV.mac"
+/gui/addButton orci_beams "15 MV Photoneutrons (100 e-)" "/orci/runMacro macros/gui_15MV.mac"
+/gui/addButton orci_beams "10 MV Intermediate (100 e-)" "/orci/runMacro macros/gui_10MV.mac"
+/gui/addButton orci_beams "6 MV Negative Control (100 e-)" "/orci/runMacro macros/gui_06MV.mac"
+
+/gui/addMenu run_macro Run_Macro
+/gui/addButton run_macro "Browse & Run ANY .mac File (PreInit Safe)..." "/orci/browseAndRunMacro"
+/gui/addButton run_macro "Open 3D Bunker + L-Maze + Patient GUI" "/orci/openBunkerGui"
 
 /gui/addMenu display Display
 /gui/addButton display "Wireframe" "/vis/viewer/set/style wireframe"

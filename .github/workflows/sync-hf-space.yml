@@ -11,14 +11,52 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
-          lfs: false
-      - name: Push repository to Hugging Face Space (diodah/ORCI-Neutron-Dosimetry)
+          fetch-depth: 1
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Upload Docker backend & Geant4 sources to Hugging Face Space
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE_ID: ${{ vars.HF_SPACE_ID || 'diodah/ORCI-Neutron-Dosimetry' }}
         run: |
           if [ -z "$HF_TOKEN" ]; then
             echo "HF_TOKEN secret not set yet; skipping Hugging Face sync."
             exit 0
           fi
-          git push --force https://diodah:${HF_TOKEN}@huggingface.co/spaces/diodah/ORCI-Neutron-Dosimetry main
+          pip install -q huggingface_hub
+          python - <<'PY'
+          import os
+          from huggingface_hub import HfApi
+
+          api = HfApi(token=os.environ["HF_TOKEN"])
+          space_id = os.environ["HF_SPACE_ID"]
+          print(f"Syncing Docker Space: {space_id}")
+          api.upload_folder(
+              folder_path=".",
+              repo_id=space_id,
+              repo_type="space",
+              commit_message="Sync ORCI Geant4 Docker backend from GitHub main",
+              delete_patterns=["*"],
+              ignore_patterns=[
+                  ".git*",
+                  ".github/*",
+                  "frontend/*",
+                  "docs/*",
+                  "scripts/*",
+                  "b/*",
+                  "build/*",
+                  ".venv/*",
+                  "**/__pycache__/*",
+                  "*.png",
+                  "*.jpg",
+                  "*.pdf",
+                  "*.bat",
+                  "*.exe",
+                  "output/logs/*",
+                  "output/neutron_spectra/orci_run*",
+              ],
+          )
+          print("Hugging Face Space sync completed successfully.")
+          PY

@@ -50,6 +50,8 @@ public:
 
     static G4double GetGantryAngleDeg() { return sGantryAngleDeg; }
     static const G4String& GetPhaseSpacePrefix() { return sPhaseSpacePrefix; }
+    static void SetBaseDir(const G4String& dir) { sBaseDir = dir; }
+    static G4String ResolvePath(const G4String& path);
 
 private:
     void DefineCommands();
@@ -58,6 +60,7 @@ private:
     const DetectorConstruction* fDetector;
     const PhysicsList* fPhysics;
 
+    static G4String sBaseDir;
     static G4String sOutputPrefix;
     static G4String sOutputFormat;
     static G4String sPhaseSpacePrefix;

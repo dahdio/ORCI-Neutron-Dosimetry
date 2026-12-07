@@ -10,16 +10,27 @@
 #include "G4SystemOfUnits.hh"
 #include "G4Threading.hh"
 
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 
 namespace orci {
 
+G4String RunAction::sBaseDir = "";
 G4String RunAction::sOutputPrefix = "output/neutron_spectra/orci_run";
 G4String RunAction::sOutputFormat = "csv";
 G4String RunAction::sPhaseSpacePrefix = "output/neutron_spectra/vitalbeam_15MV";
 G4double RunAction::sGantryAngleDeg = 0.0;
 RoomScorer RunAction::sMasterRoomScorer;
+
+G4String RunAction::ResolvePath(const G4String& path) {
+    namespace fs = std::filesystem;
+    fs::path p(static_cast<const std::string&>(path));
+    if (p.is_relative() && !sBaseDir.empty()) {
+        p = fs::path(static_cast<const std::string&>(sBaseDir)) / p;
+    }
+    return G4String(p.lexically_normal().generic_string());
+}
 
 RunAction::RunAction(const DetectorConstruction* detector, const PhysicsList* physics)
     : fDetector(detector), fPhysics(physics) {
@@ -94,21 +105,36 @@ void RunAction::DefineCommands() {
 }
 
 void RunAction::BeginOfRunAction(const G4Run*) {
+    namespace fs = std::filesystem;
+    if (!sBaseDir.empty()) {
+        std::error_code ec;
+        fs::current_path(fs::path(static_cast<const std::string&>(sBaseDir)), ec);
+    }
+
     if (fDetector && fDetector->IsRoomMode()) {
         fRoomScorer.Reset();
         if (IsMaster()) {
             sMasterRoomScorer.Reset();
-            PhaseSpaceSource::Instance()->LoadFromPrefix(sPhaseSpacePrefix);
+            PhaseSpaceSource::Instance()->LoadFromPrefix(ResolvePath(sPhaseSpacePrefix));
         }
         return;
     }
 
     G4AccumulableManager::Instance()->Reset();
 
+    const G4String resolvedPrefix = ResolvePath(sOutputPrefix);
+    {
+        std::error_code ec;
+        fs::path parent = fs::path(static_cast<const std::string&>(resolvedPrefix)).parent_path();
+        if (!parent.empty()) {
+            fs::create_directories(parent, ec);
+        }
+    }
+
     auto* anaMgr = G4AnalysisManager::Instance();
     anaMgr->SetDefaultFileType(sOutputFormat);
     anaMgr->SetNtupleMerging(sOutputFormat == "root");
-    anaMgr->OpenFile(sOutputPrefix);
+    anaMgr->OpenFile(resolvedPrefix);
 }
 
 void RunAction::EndOfRunAction(const G4Run* run) {
@@ -132,7 +158,13 @@ void RunAction::EndOfRunAction(const G4Run* run) {
             meta.phaseSpacePrefix = phsp->LoadedPrefix();
             meta.phantomMode = fDetector->GetPhantomMode();
             meta.organMassesKg = fDetector->GetOrganMassesKg();
-            sMasterRoomScorer.WriteOutputs(sOutputPrefix, meta);
+            const G4String resolvedOut = ResolvePath(sOutputPrefix);
+            std::error_code ec;
+            auto parent = std::filesystem::path(static_cast<const std::string&>(resolvedOut)).parent_path();
+            if (!parent.empty()) {
+                std::filesystem::create_directories(parent, ec);
+            }
+            sMasterRoomScorer.WriteOutputs(resolvedOut, meta);
         }
         return;
     }
@@ -193,7 +225,7 @@ void RunAction::WriteSummaryJson(G4int nEvents) const {
     const G4double leakFrac = (bornW > 0.0) ? (leakW / bornW) : 0.0;
     const G4double capFrac  = (bornW > 0.0) ? (capW / bornW) : 0.0;
 
-    const G4String jsonPath = sOutputPrefix + "_summary.json";
+    const G4String jsonPath = ResolvePath(sOutputPrefix) + "_summary.json";
     std::ofstream out(jsonPath);
     if (!out) return;
 

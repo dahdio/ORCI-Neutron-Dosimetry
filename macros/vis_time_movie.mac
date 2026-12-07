@@ -15,11 +15,12 @@
 /orci/source/gantryAngleDeg 0.0
 /orci/output/prefix output/logs/vis_time_preview
 
-# Open native Windows OpenGL viewer (Win32)
-/vis/open OGL 1280x800-0+0
+# Open native Windows OpenGLStoredWin32 viewer (zero 0x500 GL errors!)
+/vis/open OGLSWin32 1280x800-0+0
 /vis/viewer/set/autoRefresh false
 /vis/verbose errors
 /vis/drawVolume
+/vis/geometry/set/visibility CeilingSlab 0 false
 
 # Isometric cutaway camera looking into the ORCI vault & L-maze
 /vis/viewer/set/viewpointThetaPhi 62 35 deg

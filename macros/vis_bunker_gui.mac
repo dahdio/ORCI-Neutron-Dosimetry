@@ -39,13 +39,17 @@
 /vis/viewer/set/autoRefresh true
 /vis/verbose warnings
 
-# 1-Click Top Menu Buttons for Interactive Bunker Exploration
+# 1-Click Top Menu Buttons for Interactive Bunker Exploration & Smart Macro Runner
 /gui/addMenu bunker ORCI_Bunker
-/gui/addButton bunker "Fire 25 Neutrons (Gantry 0 deg)" "/control/execute macros/gui_bunker_g0.mac"
-/gui/addButton bunker "Fire 25 Neutrons (Gantry 90 deg)" "/control/execute macros/gui_bunker_g90.mac"
-/gui/addButton bunker "Fire 25 Neutrons (Gantry 180 deg)" "/control/execute macros/gui_bunker_g180.mac"
-/gui/addButton bunker "Fire 25 Neutrons (Gantry 270 deg)" "/control/execute macros/gui_bunker_g270.mac"
-/gui/addButton bunker "Fire 60 Neutrons (Dense Maze Burst)" "/control/execute macros/gui_bunker_burst.mac"
+/gui/addButton bunker "Fire 25 Neutrons (Gantry 0 deg)" "/orci/runMacro macros/gui_bunker_g0.mac"
+/gui/addButton bunker "Fire 25 Neutrons (Gantry 90 deg)" "/orci/runMacro macros/gui_bunker_g90.mac"
+/gui/addButton bunker "Fire 25 Neutrons (Gantry 180 deg)" "/orci/runMacro macros/gui_bunker_g180.mac"
+/gui/addButton bunker "Fire 25 Neutrons (Gantry 270 deg)" "/orci/runMacro macros/gui_bunker_g270.mac"
+/gui/addButton bunker "Fire 60 Neutrons (Dense Maze Burst)" "/orci/runMacro macros/gui_bunker_burst.mac"
+
+/gui/addMenu run_macro Run_Macro
+/gui/addButton run_macro "Browse & Run ANY .mac File (PreInit Safe)..." "/orci/browseAndRunMacro"
+/gui/addButton run_macro "Open 3D LINAC Head GUI" "/orci/openHeadGui"
 
 /gui/addMenu viewbunker Display
 /gui/addButton viewbunker "Isometric Vault & L-Maze" "/vis/viewer/set/viewpointThetaPhi 58 32 deg"
