@@ -38,7 +38,7 @@ jobs:
               repo_id=space_id,
               repo_type="space",
               commit_message="Sync ORCI Geant4 Docker backend from GitHub main",
-              delete_patterns=["*"],
+              delete_patterns=["index.html", "style.css"],
               ignore_patterns=[
                   ".git*",
                   ".github/*",

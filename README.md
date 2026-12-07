@@ -5,7 +5,7 @@ colorFrom: green
 colorTo: gray
 sdk: docker
 app_port: 7860
-short_description: Geant4 Monte Carlo Spatial Neutron Dosimetry API for ORCI LINAC
+short_description: Geant4 Spatial Neutron Dosimetry API for ORCI LINAC
 ---
 
 # ORCI-Neutron-Dosimetry
